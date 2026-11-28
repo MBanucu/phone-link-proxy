@@ -275,12 +275,12 @@ first and takes the app's saved proxies with it.
   MiB per scenario, and a small warmup run. It is a measurement, not a gate,
   and it is not part of `nix flake check`; the number says whether the selector
   changed the byte pump, not what the phone's cellular link does.
-- `tests/live/proxy-app.sh` — the steps and the claims, with
-  `tests/live/phone.sh` beside it holding how to look at and drive the phone
+- `tests/live/proxy-app.py` (the `live/` package) — the steps and the claims,
+  with `tests/live/harness/` beside it holding how to look at and drive the phone
   (captures, gestures, sequences, the panel's navigation, unlock and settings),
   so a step reads as a claim. It needs a phone with a Wi-Fi client link and the
   built APK — the *test* one, `build/phone-link-proxy-test.apk` (or the
-  file named by `PROXY_APP_APK`), which installs as
+  file named by `PHONE_APP_APK`; the old `PROXY_APP_APK` name still works), which installs as
   `org.phonelink.proxy.test`. The id is the whole of the second instance: its
   own store, its own listeners, its own notification and tile, so a run leaves
   the proxy the phone lives on alone — and the run checks that, by reading the
@@ -385,7 +385,7 @@ first and takes the app's saved proxies with it.
   That clock is tied to `screen.mp4` by flashing: the service paints the whole
   screen the one magenta nothing else here is, at instants it records
   (`clock.csv`), once when the recorder is up and once before it is stopped.
-  `tests/live/clock.sh` finds those flashes in the video (decoding at 1×1, a
+  `tests/live/harness/clock.py` finds those flashes in the video (decoding at 1×1, a
   few seconds of it) and fits `video_seconds = offset_s + drift * (device_ns -
   ref_ns) / 1e9` into `clock.txt`. Measured on a 380 s run: 16 edges fitted to
   ±4.5 ms across the 308 s between the two bursts. The drift is part of that:

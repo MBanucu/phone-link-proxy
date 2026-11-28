@@ -1,9 +1,9 @@
 """The fixtures the tests share: XML the phone could have dumped, CSV it wrote.
 
-The timing rows are ``tests/eta.test.sh``'s and ``tests/results.test.sh``'s,
-kept verbatim so the Python suites cover the same branches. The XML is shaped
-like a real uiautomator dump: one element per line, a ``package`` on every
-node, resource ids under the app's package, and the card list's repeated ids.
+The timing rows are the old shell suites' fixtures, kept verbatim so the
+Python suites cover the same branches. The XML is shaped like a real
+uiautomator dump: one element per line, a ``package`` on every node, resource
+ids under the app's package, and the card list's repeated ids.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ WIFI_STATUS = """Wifi is enabled
 Wifi is connected to "PhoneLink"
 """
 
-# tests/eta.test.sh: three runs of two steps, plus a partial run.
+# the old eta suite: three runs of two steps, plus a partial run.
 ETA_TIMINGS = """run,step,seconds,passed,failed,status
 r1,panel,10.0,7,0,ok
 r1,rename,4.0,2,0,ok
@@ -97,7 +97,7 @@ r3,TOTAL,120.0,9,0,ok
 r4,PARTIAL,3.0,1,0,partial
 """
 
-# tests/eta.test.sh: the full file before filtered runs had one of their own.
+# the old eta suite: the full file before filtered runs had one of their own.
 ETA_MIXED = ETA_TIMINGS + """r5,panel,30.0,7,0,ok
 r5,rename,20.0,2,0,ok
 r5,PARTIAL,3.0,1,0,partial

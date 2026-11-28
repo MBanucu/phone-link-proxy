@@ -1,6 +1,6 @@
 """The phone-facing edge: adb, downloads, gestures and the panel.
 
-This is the thin half of ``tests/live/phone.sh``. It knows how to run a
+This is what ``tests/live/phone.sh`` used to be. It knows how to run a
 command on the phone, where a dump or a recording lands, and which broadcast
 starts a capture; it makes no claims and decides no verdict. The parsing rules
 live in :mod:`harness.uiautomator`, the estimate in :mod:`harness.eta`, and
@@ -120,7 +120,7 @@ class Phone:
         self.clock_module = clock_module or clock
         self.remux_script = Path(
             remux_script
-            or Path(__file__).resolve().parents[2] / "tests/live/remux.sh"
+            or Path(__file__).resolve().parents[1] / "remux.sh"
         )
 
         self.capture_dumps = False
@@ -757,7 +757,7 @@ class Phone:
         )
 
     def wifi_link(self) -> tuple[str, str]:
-        """``(address, ssid)`` as ``proxy-app.sh`` reads them before a run."""
+        """``(address, ssid)`` as the shell driver read them before a run."""
         address = ""
         for line in self.shell("ip", "-4", "addr", "show", "wlan0").splitlines():
             if "inet " in line:

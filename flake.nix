@@ -57,9 +57,10 @@
             touch $out
           '';
 
-          # The harness's own tools, which need no phone: the estimate of a
-          # run's remaining time, the CSV history importer and the planner that
-          # picks a failed check's frames.
+          # The harness's own tools, which need no phone: the CSV history
+          # importer and the planner that picks a failed check's frames. The
+          # estimate's suite moved to the Python harness-python check when
+          # eta.sh was replaced.
           harness =
             pkgs.runCommand "phone-link-proxy-harness-tests"
               {
@@ -70,18 +71,17 @@
                 ];
               }
               ''
-                for suite in ${self.outPath}/tests/eta.test.sh \
-                  ${self.outPath}/tests/results.test.sh \
+                for suite in ${self.outPath}/tests/results.test.sh \
                   ${self.outPath}/tests/pictures.test.sh; do
                   bash "$suite"
                 done
                 touch $out
               '';
 
-          # The Python replacement for phone.sh, clock.sh and eta.sh: the
-          # hermetic suites use an adb stub, an ffmpeg stub and XML fixtures,
-          # so no phone, no SDK and no live run are involved. This runs beside
-          # `harness` while the shell helpers still own the run.
+          # The Python replacement for the live harness: phone.py, clock.py and
+          # eta.py, the live step driver and its step/claim table. The hermetic
+          # suites use an adb stub, an ffmpeg stub, XML fixtures and a fake
+          # phone, so no phone, no SDK and no live run are involved.
           harness-python =
             pkgs.runCommand "phone-link-proxy-harness-python-tests"
               {

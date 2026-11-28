@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fit a run's flashes to its recording: the CLI of ``tests/live/clock.sh``.
+"""Fit a run's flashes to its recording: the CLI that replaced ``clock.sh``.
 
     tests/live/harness/clock.py [--radius S] RUN_DIR
 
@@ -10,9 +10,9 @@ fits the line and writes ``RUN_DIR/clock.txt``:
 
     video_seconds = offset_s + drift * (device_ns - ref_ns) / 1e9
 
-The search, the formulas, the rounding and the messages are ``clock.sh``'s;
-:mod:`harness.clockfit` is the pure arithmetic and this is the thin edge:
-ffmpeg/ffprobe, the files and the exit status.
+The search, the formulas, the rounding and the messages are the old
+``clock.sh``'s; :mod:`harness.clockfit` is the pure arithmetic and this is the
+thin edge: ffmpeg/ffprobe, the files and the exit status.
 
 ffmpeg and ffprobe are looked up the same way as before: ``PHONE_LIVE_FFMPEG``
 and ``PHONE_LIVE_FFPROBE``, then ``PATH``, then ``/run/current-system/sw/bin``.

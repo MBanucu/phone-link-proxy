@@ -15,8 +15,9 @@ Notes for whoever — person or agent — is changing this checkout.
 - `docs/architecture.md` — the app's layers, class table, lifecycle, state and
   the file to open for a task.
 - `tests/proxy-app.test.sh` — hermetic, plain JDK, no phone.
-- `tests/live/` — the harness on a real phone (`proxy-app.sh` holds the steps
-  and their claims, `phone.sh` how to look at and drive the phone). Needs a
+- `tests/live/` — the harness on a real phone: `proxy-app.py` / `live/` holds
+  the steps and their claims, `harness/` how to look at and drive the phone
+  (adb, captures, gestures, the panel, the clock fit and the estimate). Needs a
   phone, the SDK, and installs a package; never run by `nix flake check`.
 - `fastlane/metadata/android/en-US/` — the store listing's text and
   per-versionCode changelogs.
@@ -36,8 +37,10 @@ Notes for whoever — person or agent — is changing this checkout.
   `build/dev.keystore` (ignored) and is never what a release is signed with;
   `./build.sh --release` requires `PHONE_APP_KEYSTORE`, and the release
   workflow signs with the `ANDROID_*` secrets.
-- **Never edit `tests/live/proxy-app.sh` while a run is executing.** It is read
-  as it runs; a half-written file is a run that fails somewhere unrelated.
+- **Never rewrite a shell file a run is executing.** The Python driver imports
+  its modules once, so editing a step cannot half-write a run in flight;
+  `build.sh` and `remux.sh` are still read as they run, so leave those alone
+  mid-run.
 - **The phone is not a fixture.** It is somebody's daily uplink: the test build
   exists so a run never replaces the proxy the phone lives on, and a run puts
   back the settings it changed (accessibility service, autofill, screen

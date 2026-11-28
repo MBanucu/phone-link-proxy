@@ -1,8 +1,7 @@
-"""The Python replacement for the live harness's three shell helpers.
+"""The live harness's helper layer.
 
-``tests/live/phone.sh``, ``clock.sh`` and ``eta.sh`` stay the running helpers
-until the caller moves; this package is their tested replacement. The split is
-the same for all three:
+This is what ``tests/live/phone.sh``, ``clock.sh`` and ``eta.sh`` used to do,
+split the same way for all three:
 
 * ``uiautomator``, ``clockfit`` and ``eta`` are pure: XML or CSV text in,
   nodes or numbers out, no subprocess and no file.
@@ -11,7 +10,8 @@ the same for all three:
 * ``evidence`` holds the names, headers and row shapes a run's files keep, so
   a later step module cannot drift from ``results.py`` or ``pictures.py``.
 
-Run the CLI with ``tests/live/harness/clock.py`` (the shell's arguments and
+The step driver in ``tests/live/live`` imports these modules once. Run the
+clock CLI with ``tests/live/harness/clock.py`` (the shell's arguments and
 output), and the tests with ``python3 -m unittest discover -s tests/python``.
 """
 
