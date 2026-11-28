@@ -355,6 +355,113 @@ class PhoneTest(support.Case):
         self.same(self.phone.card_button_text("alpha"), "Stop", "card button")
         self.same(self.phone.card_state("missing"), "", "no card, no state")
 
+    def test_system_window_has_reads_a_full_dump(self) -> None:
+        # The capture service is up, but it is deliberately app-only; the
+        # battery request has to come from a full uiautomator dump instead.
+        self.phone.capture_dumps = True
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-system.xml",
+                    "out": "UI hierchary dumped to: /sdcard/proxy-app-system.xml\n",
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-system.xml",
+                    "out": fixtures.BATTERY_SYSTEM_XML,
+                },
+            ]
+        )
+        self.true(
+            self.phone.system_window_has("Let the proxy restart by itself", 0),
+            "the system dialog is in the full dump",
+        )
+        commands = "\n".join(self.commands())
+        self.contains(
+            commands,
+            "uiautomator dump /sdcard/proxy-app-system.xml",
+            "the full dump is asked for",
+        )
+        self.same(
+            "org.phonelink.capture.DUMP" in commands,
+            False,
+            "the app-only capture service is not asked for a system window",
+        )
+
+    def test_system_window_has_times_out_without_the_dialog(self) -> None:
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-system.xml",
+                    "out": "UI hierchary dumped to: /sdcard/proxy-app-system.xml\n",
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-system.xml",
+                    "out": fixtures.PANEL_XML,
+                },
+            ]
+        )
+        self.false(
+            self.phone.system_window_has("Let the proxy restart by itself", 0),
+            "the app's own page is not the battery request",
+        )
+        self.same(
+            len(
+                [
+                    c
+                    for c in self.commands()
+                    if "uiautomator dump /sdcard/proxy-app-system.xml" in c
+                ]
+            ),
+            1,
+            "the timeout stops after the look it was given",
+        )
+
+    def test_system_window_has_survives_a_failed_dump(self) -> None:
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-system.xml",
+                    "out": "",
+                    "err": "ERROR: could not get idle state\n",
+                    "code": 1,
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-system.xml",
+                    "out": "",
+                },
+            ]
+        )
+        self.false(
+            self.phone.system_window_has("Let the proxy restart by itself", 0),
+            "a failed dump is not a dialog",
+        )
+
+    def test_system_window_opened_follows_the_focus(self) -> None:
+        self.sandbox.answer_adb(
+            [{"match": "dumpsys window", "out": fixtures.WINDOW_FOCUS_APP}]
+        )
+        self.same(
+            self.phone.system_window_package(),
+            "org.phonelink.proxy.test",
+            "the panel's own package is parsed",
+        )
+        self.false(
+            self.phone.system_window_opened(0),
+            "the panel still holds the focus, so no request opened",
+        )
+        self.sandbox.answer_adb(
+            [{"match": "dumpsys window", "out": fixtures.WINDOW_FOCUS_BATTERY}]
+        )
+        self.same(
+            self.phone.system_window_package(),
+            "com.android.settings",
+            "the started activity's package is parsed",
+        )
+        self.true(
+            self.phone.system_window_opened(0),
+            "a system window took the focus",
+        )
+
     def test_panel_home_goes_back_from_a_page(self) -> None:
         self.phone.capture_dumps = True
         self.sandbox.answer_adb(

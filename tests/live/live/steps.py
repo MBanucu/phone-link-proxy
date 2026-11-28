@@ -194,10 +194,23 @@ def step_header_warning(d: "Driver") -> None:
         d.ui_has("warning"),
     )
     d.panel_tap("warning")
+    # The battery request is a system window, which the app-only capture
+    # dumper cannot see. Take one full uiautomator dump for its text, and if
+    # this OEM's wording is not stable, the system window taking the focus is
+    # the evidence that the tap started the request.
+    opened = d.system_window_has("Let the proxy restart by itself", 2000)
+    if not opened:
+        opened = d.system_window_opened(2000)
+    focus = d.system_window_package()
     d.expect(
         "the mark opens the battery request",
         True,
-        d.wait_for("Let the proxy restart by itself", 2000),
+        opened,
+        actual_detail=(
+            f"system window focus: {focus}"
+            if focus
+            else "no system text and no system window took the focus"
+        ),
     )
     d.back()
     d.settle()

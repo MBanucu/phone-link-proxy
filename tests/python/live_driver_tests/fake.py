@@ -110,6 +110,15 @@ class FakePhone:
     def wait_change(self, milliseconds: int = 2000) -> bool:
         return False
 
+    def system_window_has(self, text: str, milliseconds: int = 3000) -> bool:
+        return False
+
+    def system_window_opened(self, milliseconds: int = 3000) -> bool:
+        return False
+
+    def system_window_package(self) -> str:
+        return ""
+
     def settle(self, quiet_ms: int = 250) -> bool:
         return False
 

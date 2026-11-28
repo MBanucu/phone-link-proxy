@@ -213,6 +213,24 @@ def has_package(xml: str, package: str) -> bool:
     return f'package="{package}"' in xml
 
 
+def has_text(xml: str, needle: str) -> bool:
+    """Whether any node's text or content-desc holds ``needle``.
+
+    This is for a full ``uiautomator dump``, which can include a system window
+    such as the battery request; the capture service stays app-only and never
+    gets asked for one. A malformed or empty dump holds nothing.
+    """
+    if not needle:
+        return False
+    try:
+        screen = Screen.parse(xml)
+    except ET.ParseError:
+        return False
+    return any(
+        needle in node.text or needle in node.content_desc for node in screen
+    )
+
+
 def nodes(xml: str) -> Iterable[Node]:
     """Every node of a dump, in document order."""
     return iter(Screen.parse(xml))

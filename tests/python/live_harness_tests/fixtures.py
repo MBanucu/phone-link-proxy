@@ -57,6 +57,25 @@ ALERT_XML = f"""<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 </hierarchy>
 """
 
+BATTERY_SYSTEM_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="android" content-desc="" bounds="[0,0][1080,2400]">
+    <node index="0" text="Let the proxy restart by itself" resource-id="android:id/message" class="android.widget.TextView" package="android" content-desc="" bounds="[80,900][1000,1100]" />
+    <node index="1" text="ALLOW" resource-id="android:id/button1" class="android.widget.Button" package="android" content-desc="" bounds="[700,1500][1000,1600]" />
+    <node index="2" text="DENY" resource-id="android:id/button2" class="android.widget.Button" package="android" content-desc="" bounds="[300,1500][650,1600]" />
+  </node>
+</hierarchy>
+"""
+
+WINDOW_FOCUS_APP = (
+    "  mCurrentFocus=Window{abc u0 org.phonelink.proxy.test/.MainActivity}\n"
+)
+
+WINDOW_FOCUS_BATTERY = (
+    "  mCurrentFocus=Window{def u0 com.android.settings/"
+    "com.android.settings.Settings$HighPowerApplicationsActivity}\n"
+)
+
 BAD_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
   <node index="0" text="A toast" resource-id="" class="android.widget.TextView" package="android" content-desc="" bounds="[0,0][200,100]" />

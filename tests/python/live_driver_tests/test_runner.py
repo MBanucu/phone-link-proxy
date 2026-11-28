@@ -14,7 +14,7 @@ import unittest
 from ..live_harness_tests import support
 from harness import evidence
 from live.runner import Driver, Paths, build_plan
-from live.steps import step_stop
+from live.steps import step_header_warning, step_stop
 from .fake import FakePhone
 
 
@@ -149,6 +149,96 @@ class VerdictTest(support.Case):
         output = stream.getvalue()
         self.contains(output, "PASS stop leaves no service", "a stopped service passes")
         self.same("FAIL" in output, False, "a green step has no FAIL")
+
+
+class HeaderWarningPhone(FakePhone):
+    """A phone whose system-window look the header-warning test can script."""
+
+    def __init__(self, *, text: bool = False, window: bool = False) -> None:
+        super().__init__()
+        self.system_text = text
+        self.system_window = window
+        self.system_looks: list[tuple] = []
+
+    def ui_screen(self):
+        return _Showing()
+
+    def system_window_has(self, text: str, milliseconds: int = 3000) -> bool:
+        self.system_looks.append(("text", text, milliseconds))
+        return self.system_text
+
+    def system_window_opened(self, milliseconds: int = 3000) -> bool:
+        self.system_looks.append(("opened", milliseconds))
+        return self.system_window
+
+    def system_window_package(self) -> str:
+        return "com.android.settings" if self.system_text or self.system_window else ""
+
+
+class _Showing:
+    """The panel is on screen; only the system-window answer is under test."""
+
+    def has_resource_id(self, resource_id: str) -> bool:
+        return True
+
+
+class HeaderWarningTest(support.Case):
+    def test_the_battery_claim_reads_the_system_window(self) -> None:
+        phone = HeaderWarningPhone(text=True)
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.step("header warning")
+        step_header_warning(driver)
+        self.same(
+            phone.system_looks[0],
+            ("text", "Let the proxy restart by itself", 2000),
+            "the app-only dumper is not asked for the system dialog",
+        )
+        self.contains(
+            stream.getvalue(),
+            "PASS the mark opens the battery request",
+            "the dialog text settles the claim",
+        )
+        self.contains(
+            "\n".join(phone.calls),
+            "cmd deviceidle whitelist -org.phonelink.proxy.test",
+            "the exemption is taken away before the tap",
+        )
+
+    def test_the_battery_claim_falls_back_to_the_system_focus(self) -> None:
+        phone = HeaderWarningPhone(window=True)
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.step("header warning")
+        step_header_warning(driver)
+        self.same(
+            phone.system_looks,
+            [
+                ("text", "Let the proxy restart by itself", 2000),
+                ("opened", 2000),
+            ],
+            "an unstable string falls back to the started system window",
+        )
+        self.contains(
+            stream.getvalue(),
+            "PASS the mark opens the battery request",
+            "the system window settles the claim",
+        )
+
+    def test_the_battery_claim_fails_without_a_system_window(self) -> None:
+        phone = HeaderWarningPhone()
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.step("header warning")
+        step_header_warning(driver)
+        output = stream.getvalue()
+        self.contains(output, "FAIL the mark opens the battery request", "it fails")
+        self.contains(output, "  expected: true", "the expected value is printed")
+        self.contains(
+            output,
+            "no system text and no system window took the focus",
+            "the actual value says where it looked",
+        )
 
 
 class SettingsTest(support.Case):
