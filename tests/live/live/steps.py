@@ -44,6 +44,13 @@ def step(name: str, *claims: str):
     return register
 
 
+def _profile_detail(names: list[str]) -> str:
+    """The names a failed saved-profile check saw, for its ``actual`` line."""
+    if not names:
+        return "no saved profiles"
+    return "saved profiles: " + ", ".join(f'"{name}"' for name in names)
+
+
 # --- unlock ---------------------------------------------------------------
 
 
@@ -919,12 +926,24 @@ def step_new_proxy(d: "Driver") -> None:
         "wait class=android.widget.EditText 2000; text harness-new; "
         "tap-id button1 3000; wait id=back 3000; wait-quiet 250"
     ):
-        if '"harness-new"' in d.saved_lines():
+        opened = d.ui_has("back")
+        names = d.saved_profiles()
+        # The page is open, so the list is one Back away when the service is
+        # stopped and neither its dump nor the store index can answer.
+        if "harness-new" not in names and d.panel_home():
+            names = d.saved_profiles()
+        if "harness-new" in names:
             d.expect("New proxy is saved under its name", True, True)
         else:
-            d.expect("New proxy is saved under its name", True, False)
+            d.expect(
+                "New proxy is saved under its name",
+                True,
+                False,
+                expected_detail='a saved profile named "harness-new"',
+                actual_detail=_profile_detail(names),
+            )
             d.panel_where()
-        d.expect("and it opens for its settings", True, d.ui_has("back"))
+        d.expect("and it opens for its settings", True, opened)
     else:
         d.fail("the list has a New proxy button")
         d.panel_where()
@@ -959,12 +978,19 @@ def step_ten_proxies(d: "Driver") -> None:
     else:
         d.expect("the list is showing", True, False)
         d.panel_where()
-    total = len(re.findall(r'"harness-[0-9]*"', d.dumpsys()))
+    names = d.saved_profiles()
+    wanted = {f"harness-{i}" for i in range(1, 11)}
+    missing = sorted(wanted - set(names))
     d.expect(
         "ten proxies are saved",
         True,
-        total >= 10,
-        actual_detail=f"{total} in the dump",
+        not missing,
+        expected_detail="harness-1 through harness-10 saved",
+        actual_detail=(
+            _profile_detail(names)
+            if not missing
+            else "missing " + ", ".join(missing) + "; " + _profile_detail(names)
+        ),
     )
     # A dump holds only what is on screen, so the button is reached the way a
     # hand would reach it: the phone scrolls the list until it is there.
@@ -974,10 +1000,19 @@ def step_ten_proxies(d: "Driver") -> None:
             "wait class=android.widget.EditText 2000; text harness-eleven; "
             "tap-id button1 3000; wait id=back 3000; wait-quiet 250"
         ):
-            if '"harness-eleven"' in d.saved_lines():
+            names = d.saved_profiles()
+            if "harness-eleven" not in names and d.panel_home():
+                names = d.saved_profiles()
+            if "harness-eleven" in names:
                 d.expect("and it saves an eleventh proxy", True, True)
             else:
-                d.expect("and it saves an eleventh proxy", True, False)
+                d.expect(
+                    "and it saves an eleventh proxy",
+                    True,
+                    False,
+                    expected_detail='a saved profile named "harness-eleven"',
+                    actual_detail=_profile_detail(names),
+                )
                 d.panel_where()
         else:
             d.fail("New proxy can be tapped")
@@ -996,12 +1031,17 @@ def step_ten_proxies(d: "Driver") -> None:
         d.sleep(1)
     d.home()
     d.open_panel()
-    report = len(re.findall(r'"harness-[0-9]*"', d.saved_lines(needle="  saved")))
+    names = d.saved_profiles()
+    left = [
+        name for name in names if re.fullmatch(r"harness-(?:\d+|eleven)", name)
+    ]
     d.expect(
         "the ten are gone again",
         True,
-        report == 0,
-        actual_detail=f"{report} left",
+        not left,
+        actual_detail=(
+            _profile_detail(left) if left else "no harness profiles left"
+        ),
     )
 
 

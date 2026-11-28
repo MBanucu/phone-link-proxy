@@ -7,6 +7,7 @@ to print the expected and actual values rather than a bare ``FAIL``.
 
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import unittest
@@ -14,7 +15,7 @@ import unittest
 from ..live_harness_tests import support
 from harness import evidence
 from live.runner import Driver, Paths, build_plan
-from live.steps import step_header_warning, step_stop
+from live.steps import step_header_warning, step_new_proxy, step_stop
 from .fake import FakePhone
 
 
@@ -314,6 +315,128 @@ class PlanTest(support.Case):
         self.same(estimate["stop"], 8000, "the full median seeds it")
         self.contains(plan.lines[0], "~8.0s stop", "the seed is marked as borrowed")
         self.contains(plan.lines[0], "plan ", "and the plan line is the shell's")
+
+
+def list_dump(*names: str, back: bool = False) -> str:
+    """A panel dump whose list shows one ``card_name`` per name."""
+    cards = "".join(
+        f'<node text="{name}" '
+        'resource-id="org.phonelink.proxy:id/card_name" />'
+        for name in names
+    )
+    if back:
+        cards += '<node resource-id="org.phonelink.proxy:id/back" />'
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<hierarchy rotation="0">'
+        '<node text="Proxies" '
+        'resource-id="org.phonelink.proxy:id/header_title" />'
+        + cards
+        + "</hierarchy>"
+    )
+
+
+def saved_dump(*names: str) -> str:
+    """A service dump with the ``saved`` block the running service prints."""
+    lines = [
+        "ACTIVITY MANAGER SERVICES (dumpsys activity services)",
+        "  ServiceRecord{u0 org.phonelink.proxy.test/org.phonelink.proxy.ProxyService}",
+        "    Service dump:",
+    ]
+    if names:
+        for name in names:
+            lines.append(f'    |  saved       "{name}" — port 1080')
+    else:
+        lines.append("    |  saved       none")
+    return "\n".join(lines) + "\n"
+
+
+class SavedProfilesTest(support.Case):
+    def test_a_stopped_service_reads_the_lists_cards(self) -> None:
+        phone = FakePhone()
+        phone.shell_answers.append(
+            (
+                "dumpsys activity service",
+                "ACTIVITY MANAGER SERVICES (dumpsys activity services)\n",
+            )
+        )
+        phone.ui_xml = list_dump("harness-one", "harness-two")
+        driver = driver_for(self, phone=phone)
+        self.same(
+            driver.saved_profiles(),
+            ["harness-one", "harness-two"],
+            "a stopped service still names the profiles the list shows",
+        )
+
+    def test_a_running_service_answers_from_its_dump_first(self) -> None:
+        phone = FakePhone()
+        phone.shell_answers.append(
+            ("dumpsys activity service", saved_dump("harness-one", "harness-two"))
+        )
+        phone.ui_xml = list_dump("only-the-cards-on-screen")
+        driver = driver_for(self, phone=phone)
+        self.same(
+            driver.saved_profiles(),
+            ["harness-one", "harness-two"],
+            "the service's own saved block is the fast path",
+        )
+        self.same(
+            any(call.startswith("cat ") for call in phone.calls),
+            False,
+            "the fast path does not read the store",
+        )
+
+    def test_the_store_index_names_every_profile_off_screen(self) -> None:
+        encoded = base64.urlsafe_b64encode(b"harness-1").decode("ascii")
+        phone = FakePhone()
+        phone.shell_answers.append(
+            (
+                "state.txt",
+                "saved_index_version 1\n"
+                "saved_index_count 1\n"
+                f"saved_index {encoded} 1080 ~ 0 0 ~ 0\n",
+            )
+        )
+        driver = driver_for(self, phone=phone)
+        self.same(
+            driver.saved_profiles(),
+            ["harness-1"],
+            "the non-secret index answers for cards the dump cannot show",
+        )
+
+    def test_a_missing_profile_still_fails(self) -> None:
+        class NewProxyPhone(FakePhone):
+            def panel_tap(self, resource_id: str) -> bool:
+                return True
+
+            def sequence(self, script: str) -> bool:
+                return True
+
+            def panel_home(self) -> bool:
+                return True
+
+        phone = NewProxyPhone()
+        phone.ui_xml = list_dump("harness-other", back=True)
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.step("new proxy")
+        step_new_proxy(driver)
+        output = stream.getvalue()
+        self.contains(
+            output,
+            "FAIL New proxy is saved under its name",
+            "a profile absent from the store and the list still fails",
+        )
+        self.contains(
+            output,
+            'expected: a saved profile named "harness-new"',
+            "the failure says what it wanted",
+        )
+        self.contains(
+            output,
+            'actual: saved profiles: "harness-other"',
+            "and what the list actually showed",
+        )
 
 
 DAILY_DUMP = """\

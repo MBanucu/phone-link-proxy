@@ -23,6 +23,7 @@ calls the methods on it.
 
 from __future__ import annotations
 
+import base64
 import difflib
 import inspect
 import os
@@ -953,6 +954,59 @@ class Driver:
                 return "\n".join(lines[index:])
         return ""
 
+    def saved_profiles(self) -> list[str]:
+        """Every saved profile's name, whether the service is running or not.
+
+        The service's own dump is the fast path while it is alive: its
+        ``saved`` block names every profile. A stopped service prints no block
+        at all, so the store's non-secret ``saved_index`` in ``state.txt`` is
+        next; it is the app's answer for exactly that case. The list's
+        ``card_name`` values are the last resort, because a dump carries only
+        the cards on screen.
+        """
+        block = self.saved_lines()
+        if block:
+            return re.findall(
+                r'^ *\|? *saved +"([^"]*)"', block, re.MULTILINE
+            )
+        stored = self.stored_profiles()
+        if stored is not None:
+            return stored
+        return self.card_names()
+
+    def stored_profiles(self) -> list[str] | None:
+        """The saved names in ``state.txt``, or None when the file is absent."""
+        if self.phone is None:
+            return None
+        text = self.shell(
+            "cat", f"/sdcard/Android/data/{self.pkg}/files/state.txt"
+        )
+        if "saved_index_version" not in text:
+            return None
+        names = []
+        for line in text.splitlines():
+            fields = line.split()
+            if len(fields) < 2 or fields[0] != "saved_index":
+                continue
+            if fields[1] == "none":
+                continue
+            names.append(_base64_text(fields[1]))
+        return names
+
+    def card_names(self) -> list[str]:
+        """The names on the currently dumped list, in the order it shows them."""
+        phone = self.phone
+        if phone is None:
+            return []
+        screen = phone.ui_screen()
+        if screen is None:
+            return []
+        return [
+            node.text
+            for node in screen.by_resource_id("card_name")
+            if node.text
+        ]
+
     def right_now(self) -> str:
         lines = self.dumpsys().splitlines()
         start = None
@@ -1704,6 +1758,17 @@ class Driver:
 
     def abort(self, status: int = 1) -> None:
         raise SystemExit(status)
+
+
+def _base64_text(field: str) -> str:
+    """One Base64URL field of ``state.txt``; ``~`` is the empty string."""
+    if field == "~":
+        return ""
+    padded = field + "=" * (-len(field) % 4)
+    try:
+        return base64.urlsafe_b64decode(padded).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return ""
 
 
 def _quote(value: str) -> str:
