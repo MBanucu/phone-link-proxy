@@ -201,7 +201,10 @@ Admission has three ceilings:
   endpoint and drops datagrams from any other.
 
 Every accepted client and every upstream socket is tracked so `close()` can end
-it; a socket admitted after `close()` is reset instead of served.
+it; a socket admitted after `close()` is reset instead of served. `close()` also
+closes the listener and joins `socks5-accept` before it returns. A blocked
+`accept` keeps the kernel listening socket referenced until the call returns, so
+without the join a client could still complete a handshake just after a stop.
 
 ### Threads
 
@@ -209,7 +212,7 @@ it; a socket admitted after `close()` is reset instead of served.
 |---|---|---|---|
 | main | Android | Service/activity callbacks, bind/pause/close, locks, publishing | process |
 | connectivity callbacks | `ConnectivityManager` on the main looper | Feed `Uplink`/`Egress`; call `evaluate` | unregistered on close |
-| `socks5-accept` | `Socks5Server.start` | Accept, track, dispatch; reset on refusal | listener close |
+| `socks5-accept` | `Socks5Server.start` | Accept, track, dispatch; reset on refusal | listener close; joined by `close()` |
 | `socks5-handler` pool | `Socks5Server` | Greeting, auth, request, the upstream CONNECT and its reply, or the UDP control connection; a CONNECT then leaves the pool | task done; idle core threads time out |
 | `socks5-relay` pool | `ChannelRelay`, a fixed two per listener | Both directions of every established CONNECT, selected non-blocking; first clean direction to end schedules the shared linger | listener close |
 | `socks5-linger` | one per listener | Marks a half-closed relay ended after `RELAY_LINGER_MS` and wakes its selector to close it | server close |

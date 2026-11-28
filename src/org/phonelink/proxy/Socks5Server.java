@@ -46,6 +46,16 @@ final class Socks5Server implements Closeable,
     private static final int HANDSHAKE_TIMEOUT_MS = 30_000;
 
     /**
+     * How long {@code close()} waits for the accept loop to leave the listener.
+     * Closing a listening socket while another thread is blocked in
+     * {@code accept} only drops that thread's descriptor reference; the kernel
+     * can keep completing handshakes until the accept returns. The join is
+     * therefore the stop signal a caller can rely on, and this bound only
+     * covers an accept that never wakes.
+     */
+    private static final long ACCEPT_STOP_TIMEOUT_MS = 5_000;
+
+    /**
      * Handlers that may be inside a greeting, auth or request at once. The
      * stage is short and bounded by the handshake timeout, so a small fixed
      * pool is enough; a burst waits in the admission queue rather than
@@ -109,6 +119,8 @@ final class Socks5Server implements Closeable,
     private final UdpAssociation.Settings udpSettings;
     private final int maxConnections;
     private volatile ServerSocketChannel server;
+    /** The accept loop, so close() can join it instead of racing it. */
+    private volatile Thread acceptor;
     private volatile boolean running;
     /** Guarded by {@link #lifecycle}: close() has already run. */
     private boolean closed;
@@ -239,9 +251,10 @@ final class Socks5Server implements Closeable,
             Closeables.closeQuietly(socket);
             throw e;
         }
-        Thread acceptor = new Thread(this::acceptLoop, "socks5-accept");
-        acceptor.setDaemon(true);
-        acceptor.start();
+        Thread thread = new Thread(this::acceptLoop, "socks5-accept");
+        thread.setDaemon(true);
+        acceptor = thread;
+        thread.start();
     }
 
     private void acceptLoop() {
@@ -377,9 +390,13 @@ final class Socks5Server implements Closeable,
      * Stop listening and end every tunnel this server owns.
      *
      * <p>Idempotent: the second call finds the listening socket gone and does
-     * nothing. The accepted and upstream sockets are closed first, which
-     * unblocks the relay reads; the selector pool is then told to stop, and
-     * the handshake threads are interrupted as well as their sockets closed.
+     * nothing. The listening socket is closed and the accept loop is joined
+     * before this returns, so a caller sees a stopped listener: a blocked
+     * {@code accept} would otherwise keep the kernel socket alive for a short
+     * window and still complete a handshake after {@code close()}. The accepted
+     * and upstream sockets are closed next, which unblocks the relay reads;
+     * the selector pool is then told to stop, and the handshake threads are
+     * interrupted as well as their sockets closed.
      */
     @Override
     public void close() {
@@ -400,6 +417,21 @@ final class Socks5Server implements Closeable,
             associations.clear();
         }
         Closeables.closeQuietly(listening);
+        // The closed descriptor alone is not a stop: the accept thread blocked
+        // in accept() still holds the kernel listening socket, which can finish
+        // a handshake until that call returns. Joining is the deterministic
+        // signal that no connection can be accepted any more.
+        Thread thread = acceptor;
+        if (thread != null && thread != Thread.currentThread()) {
+            try {
+                thread.join(ACCEPT_STOP_TIMEOUT_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (thread.isAlive()) {
+                log("the accept loop did not stop in " + ACCEPT_STOP_TIMEOUT_MS + " ms");
+            }
+        }
         for (UdpAssociation association : udp) {
             association.close();
         }
