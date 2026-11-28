@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The live run's empty-log check under "all events" now clears the ring through
+  the panel's own Clear before opening the dialog. Opening the panel can start
+  the service, which logs its own "starting" lines, so the empty state was
+  unreachable although the app was right. The check that All events shows what
+  another proxy did is unchanged.
 - The live run's "the daily proxy is untouched" check no longer fails while
   the host is online. The compare ignored nothing before, but the dump carries
   the proxy's live client count, its ↓/↑ byte counters and uptime stamps, and
