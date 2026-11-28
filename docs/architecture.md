@@ -318,6 +318,9 @@ The panel's log and its **All events** view read a 200-entry in-memory ring,
 newest first, each entry tagged with a saved proxy (or untagged for the app).
 It is not persisted and not dumped; `adb logcat -s phone-link-proxy` remains the
 complete record. It is a snapshot of what just happened, not an audit trail.
+Clear on a proxy's log page empties the whole ring, not only that proxy's
+entries: the live run uses it to reach an empty **All events**, because opening
+the panel can log the service's own starts.
 
 ### What must never appear there
 

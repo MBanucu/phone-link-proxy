@@ -844,8 +844,19 @@ def step_all_events(d: "Driver") -> None:
     # The app's ring holds everything this process has seen; a proxy's page shows
     # only its own. All events is the difference, and an empty ring says what it
     # is instead of opening on nothing.
+    #
+    # Opening the panel can start the service, so the ring already holds this
+    # step's own starts by the time All events can be picked. The app's Clear
+    # empties the whole ring (EventLog.clear), and the log page it sits on is
+    # reachable without a product command: clear there, then open All events.
     d.shell("am", "force-stop", d.pkg)
     d.open_panel()
+    if not (
+        d.panel_open("harness-panel")
+        and d.panel_tab("log")
+        and d.panel_tap("log_clear")
+    ):
+        d.panel_where()
     if d.menu_pick("All events") and d.wait_for(
         "Nothing has happened yet in this session", 3000
     ):
