@@ -57,6 +57,17 @@ ALERT_XML = f"""<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 </hierarchy>
 """
 
+BATTERY_APP_XML = f"""<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="{PACKAGE}" content-desc="" bounds="[36,960][1404,2320]">
+    <node index="0" text="Exempt the proxy from battery optimization" resource-id="android:id/alertTitle" class="android.widget.TextView" package="{PACKAGE}" content-desc="" bounds="[196,1096][1244,1278]" />
+    <node index="1" text="A restart after a reboot needs two gates." resource-id="android:id/message" class="android.widget.TextView" package="{PACKAGE}" content-desc="" bounds="[100,1310][1340,2008]" />
+    <node index="2" text="Not now" resource-id="android:id/button2" class="android.widget.Button" package="{PACKAGE}" content-desc="" bounds="[542,2024][848,2240]" />
+    <node index="3" text="Open settings" resource-id="android:id/button1" class="android.widget.Button" package="{PACKAGE}" content-desc="" bounds="[848,2024][1292,2240]" />
+  </node>
+</hierarchy>
+"""
+
 BATTERY_SYSTEM_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
   <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="android" content-desc="" bounds="[0,0][1080,2400]">

@@ -462,6 +462,82 @@ class PhoneTest(support.Case):
             "a system window took the focus",
         )
 
+    def test_app_dialog_dump_prefers_the_capture_service(self) -> None:
+        # The app's explanation is the app's own window, so the fast app-only
+        # capture dump is the one that reads it.
+        self.phone.capture_dumps = True
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "org.phonelink.capture.DUMP",
+                    "out": "result=0\n",
+                },
+                {
+                    "match": "cat /sdcard/Android/data/org.phonelink.capture/files/latest.xml",
+                    "out": fixtures.BATTERY_APP_XML,
+                },
+            ]
+        )
+        xml = self.phone.app_dialog_dump(
+            "another title", "Open settings", 0
+        )
+        self.contains(xml, "id/alertTitle", "the app dialog is the dump")
+        commands = "\n".join(self.commands())
+        self.contains(
+            commands,
+            "org.phonelink.capture.DUMP",
+            "the app-only capture service is asked",
+        )
+        self.same(
+            "uiautomator dump" in commands,
+            False,
+            "the slow full dump is not used when the service answers",
+        )
+
+    def test_app_dialog_dump_falls_back_to_uiautomator(self) -> None:
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-ui.xml",
+                    "out": "UI hierchary dumped to: /sdcard/proxy-app-ui.xml\n",
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-ui.xml",
+                    "out": fixtures.BATTERY_APP_XML,
+                },
+            ]
+        )
+        xml = self.phone.app_dialog_dump(
+            "Exempt the proxy from battery optimization", "", 0
+        )
+        self.contains(xml, "Exempt the proxy", "the dialog title is the match")
+        self.contains(
+            "\n".join(self.commands()),
+            "uiautomator dump /sdcard/proxy-app-ui.xml",
+            "without the service, the full dump is the only dump there is",
+        )
+
+    def test_app_dialog_dump_times_out_on_the_panel(self) -> None:
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-ui.xml",
+                    "out": "UI hierchary dumped to: /sdcard/proxy-app-ui.xml\n",
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-ui.xml",
+                    "out": fixtures.PANEL_XML,
+                },
+            ]
+        )
+        self.same(
+            self.phone.app_dialog_dump(
+                "Exempt the proxy from battery optimization", "Open settings", 0
+            ),
+            "",
+            "the panel is not the app's explanation dialog",
+        )
+
     def test_panel_home_goes_back_from_a_page(self) -> None:
         self.phone.capture_dumps = True
         self.sandbox.answer_adb(

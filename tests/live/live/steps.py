@@ -15,8 +15,11 @@ methods, which delegate to :class:`harness.phone.Phone`; no step imports adb.
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
+
+from harness import uiautomator
 
 if TYPE_CHECKING:
     from .runner import Driver
@@ -49,6 +52,32 @@ def _profile_detail(names: list[str]) -> str:
     if not names:
         return "no saved profiles"
     return "saved profiles: " + ", ".join(f'"{name}"' for name in names)
+
+
+def _app_dump_detail(xml: str) -> str:
+    """The labels on an app dump, for a failure's ``actual`` line."""
+    if not xml:
+        return "no app dump came back"
+    try:
+        screen = uiautomator.Screen.parse(xml)
+    except ET.ParseError:
+        return "the app dump did not parse"
+    labels: list[str] = []
+    for node in screen:
+        label = node.text or node.content_desc
+        if label and label not in labels:
+            labels.append(label)
+    if not labels:
+        return "the app dump had no labels"
+    shown = ", ".join(f'"{label}"' for label in labels[:6])
+    if len(labels) > 6:
+        shown += f", and {len(labels) - 6} more"
+    return shown
+
+
+BATTERY_DIALOG_TITLE = "Exempt the proxy from battery optimization"
+BATTERY_DIALOG_OPEN = "Open settings"
+BATTERY_REQUEST = "Let the proxy restart by itself"
 
 
 # --- unlock ---------------------------------------------------------------
@@ -184,7 +213,8 @@ def step_auto_start(d: "Driver") -> None:
 @step(
     "header warning",
     "the header warns while a reboot restart cannot work",
-    "the mark opens the battery request",
+    "the mark explains the battery request",
+    "Open settings asks the system for the exemption",
     "the mark goes away with the exemption",
 )
 def step_header_warning(d: "Driver") -> None:
@@ -201,26 +231,70 @@ def step_header_warning(d: "Driver") -> None:
         d.ui_has("warning"),
     )
     d.panel_tap("warning")
-    # The battery request is a system window, which the app-only capture
-    # dumper cannot see. Take one full uiautomator dump for its text, and if
-    # this OEM's wording is not stable, the system window taking the focus is
-    # the evidence that the tap started the request.
-    opened = d.system_window_has("Let the proxy restart by itself", 2000)
-    if not opened:
-        opened = d.system_window_opened(2000)
-    focus = d.system_window_package()
+    # The mark opens the app's own explanation first. That dialog is in the
+    # app-only capture dump, which is the fast look; the system request is
+    # only asked for once its Open settings button is pressed.
+    dialog = d.app_dialog_dump(
+        BATTERY_DIALOG_TITLE, BATTERY_DIALOG_OPEN, 3000
+    )
     d.expect(
-        "the mark opens the battery request",
+        "the mark explains the battery request",
+        True,
+        bool(dialog),
+        expected_detail=(
+            f'the app dialog "{BATTERY_DIALOG_TITLE}" '
+            f'or its "{BATTERY_DIALOG_OPEN}" button'
+        ),
+        actual_detail=_app_dump_detail(dialog or d.ui_dump_text()),
+    )
+    tapped = d.ui_tap_id("button1") if dialog else False
+    # Open settings asks the system. #92's full uiautomator dump is the only
+    # look that can see the request text; when this OEM's wording moves, a
+    # system package taking the focus is the evidence. The app-only dump is
+    # never used for this claim.
+    system_text = (
+        d.system_window_has(BATTERY_REQUEST, 2000) if tapped else False
+    )
+    opened = system_text
+    if not opened and tapped:
+        opened = d.system_window_opened(2000)
+    if system_text:
+        actual = "the full dump held the system request text"
+    elif opened:
+        actual = "a system window took the focus"
+    elif tapped:
+        focus = d.system_window_package()
+        actual = (
+            f"no request text; system window focus: {focus}"
+            if focus
+            else "no request text and no system window took the focus"
+        )
+    elif dialog:
+        actual = "the app dialog's Open settings button was not pressed"
+    else:
+        actual = "the app dialog was not there, so Open settings was not pressed"
+    d.expect(
+        "Open settings asks the system for the exemption",
         True,
         opened,
-        actual_detail=(
-            f"system window focus: {focus}"
-            if focus
-            else "no system text and no system window took the focus"
+        expected_detail=(
+            f'the request text "{BATTERY_REQUEST}" in a full uiautomator dump, '
+            "or a system package taking the focus"
         ),
+        actual_detail=actual,
     )
-    d.back()
-    d.settle()
+    if dialog:
+        # One Back closes the system request. A build that only opens Settings
+        # can leave the app's dialog behind; close that too, then come back to
+        # the list.
+        d.back()
+        d.settle()
+        if d.app_dialog_dump(
+            BATTERY_DIALOG_TITLE, BATTERY_DIALOG_OPEN, 0
+        ):
+            d.back()
+            d.settle()
+        d.panel_home()
     if exempt:
         d.shell("cmd", "deviceidle", "whitelist", "+" + d.pkg)
         d.home()

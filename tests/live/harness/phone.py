@@ -565,6 +565,42 @@ class Phone:
                 return False
             self.sleep(0.2)
 
+    # -- the app's own dialog, which the capture service can see -----------
+    def app_ui_dump(self) -> str:
+        """One dump of the app's own window, as fast as the phone allows.
+
+        The capture service is app-only and sees the app's explanation dialog,
+        so it is the fast look. Without it, one full ``uiautomator dump`` is
+        the only dump there is; it is read the same way the panel is.
+        """
+        if self.capture_dumps:
+            return self.capture_dump()
+        with self.dump_lock():
+            self.shell_result(
+                "timeout", "8", "uiautomator", "dump", REMOTE_DUMP, timeout=20
+            )
+            return self.shell_raw("cat", REMOTE_DUMP)
+
+    def app_dialog_dump(
+        self, title: str, button: str = "", milliseconds: int = 3000
+    ) -> str:
+        """Wait for the app's own dialog and return the dump that shows it.
+
+        ``title`` is the dialog's title; ``button`` is an alternate label, for
+        a build that retitles the dialog but keeps its action. Both are read
+        from the app's own dump, never from the system-window dump. An empty
+        answer means no dump during the wait held either label.
+        """
+        wanted = [title] + ([button] if button else [])
+        deadline = self.now_ms() + milliseconds
+        while True:
+            xml = self.app_ui_dump()
+            if any(uiautomator.has_text(xml, needle) for needle in wanted):
+                return xml
+            if self.now_ms() >= deadline:
+                return ""
+            self.sleep(0.2)
+
     def ui_text(self, resource_id: str) -> str:
         screen = self.ui_screen()
         return screen.text(resource_id) if screen is not None else ""
@@ -624,11 +660,16 @@ class Phone:
         return True
 
     def dismiss_battery(self) -> bool:
-        self.sequence(
-            'wait contains="Let the proxy restart by itself" 700; '
-            "tap-id button2 1000; wait-gone id=button2 2000"
-        )
-        return True
+        """Dismiss the app's explanation dialog, if the toggle opened one.
+
+        The toggle path asks the app first; only that dialog's Open settings
+        button asks the system, and this path never presses it. The wait is
+        for the app's own button, so it goes through the app-only capture
+        service and never claims a system window.
+        """
+        if not self.sequence("wait id=button2 2000"):
+            return True
+        return self.sequence("tap-id button2 1000; wait-gone id=button2 2000")
 
     def menu_pick(self, text: str) -> bool:
         return self.sequence(

@@ -1174,6 +1174,13 @@ class Driver:
             return ""
         return self.phone.system_window_package()
 
+    def app_dialog_dump(
+        self, title: str, button: str = "", milliseconds: int = 3000
+    ) -> str:
+        if self.phone is None:
+            return ""
+        return self.phone.app_dialog_dump(title, button, milliseconds)
+
     def ui_text(self, resource_id: str) -> str:
         if self.phone is None:
             return ""
