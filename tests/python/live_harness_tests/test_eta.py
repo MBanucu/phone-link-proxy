@@ -1,4 +1,4 @@
-"""The ETA arithmetic, ported branch for branch from ``tests/eta.test.sh``."""
+"""The ETA arithmetic, ported branch for branch from the shell suite it replaced."""
 
 from __future__ import annotations
 

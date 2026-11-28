@@ -1,9 +1,9 @@
 """`uiautomator` dumps as nodes, not as lines of grep and sed.
 
-`tests/live/phone.sh` reads the screen by splitting the XML on ``>`` and
-matching strings: a node is "the first line that contains ``id/name\\"``" and its
-text is "whatever ``text=\\"...\\"`` that line holds". That works because a dump
-puts one element on one line, but it also means a resource id inside a
+The old ``tests/live/phone.sh`` read the screen by splitting the XML on ``>``
+and matching strings: a node is "the first line that contains ``id/name\\"``"
+and its text is "whatever ``text=\\"...\\"`` that line holds". That works because
+a dump puts one element on one line, but it also means a resource id inside a
 ``content-desc`` looks like a node, an XML entity is compared undecoded, and a
 malformed dump is silently treated as no match.
 

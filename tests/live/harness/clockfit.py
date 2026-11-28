@@ -1,4 +1,4 @@
-"""The clock fit of ``tests/live/clock.sh``: flashes in, a mapping out.
+"""The clock fit that replaced ``tests/live/clock.sh``: flashes in, a mapping out.
 
 The phone paints the flash colour at instants it writes down (``clock.csv``),
 and the recording shows those flashes as runs of frames. Matching the runs

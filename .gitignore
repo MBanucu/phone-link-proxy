@@ -1,2 +1,4 @@
 build/
 result-live/
+__pycache__/
+*.pyc

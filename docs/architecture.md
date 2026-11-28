@@ -361,12 +361,12 @@ writing it.
 
 | Task | First file | Test |
 |---|---|---|
-| Add or change an adb action | `Actions.java` (name, extras, gate, summary), then its handler in `ProxyService.java`; `Help.java` and the README follow the table | `bash tests/proxy-app.test.sh` pins the table, help, dumpsys list and README; `bash tests/live/proxy-app.sh` drives the action over adb |
+| Add or change an adb action | `Actions.java` (name, extras, gate, summary), then its handler in `ProxyService.java`; `Help.java` and the README follow the table | `bash tests/proxy-app.test.sh` pins the table, help, dumpsys list and README; `tests/live/proxy-app.py` drives the action over adb |
 | Change SOCKS behaviour (auth, CONNECT, UDP, replies, limits) | `Handshake.java` for auth/requests/replies, `TcpRelay.java` for CONNECT, `UdpAssociation.java` for UDP; `Socks5Server.java` for admission and stop | `bash tests/proxy-app.test.sh` — the protocol cases, including UDP and saturation |
 | Change where upstream traffic leaves | `Egress.java`; `EgressPolicy.java` / `EgressState.java` for the rule and retry | `bash tests/proxy-app.test.sh` — egress selection, refusal and retry; a phone run for the real interface |
-| Change the panel | `MainActivity.java`, then `HomeScreen.java` / `ProxyScreen.java`; `TrafficView.java` for the sparkline | `bash tests/live/proxy-app.sh` (panel steps) and the in-process `devicetest/` checks |
+| Change the panel | `MainActivity.java`, then `HomeScreen.java` / `ProxyScreen.java`; `TrafficView.java` for the sparkline | `tests/live/proxy-app.py` (panel steps) and the in-process `devicetest/` checks |
 | Change the transfer | `ProfileDocument.java` for the format, `ProfileTransfer.java` for the wire, `ProxyService.transfer` for the gate | `bash tests/proxy-app.test.sh` — document round-trip, framing, token and limits |
-| Add a permission | `AndroidManifest.xml`, then the code that needs it and `Help.java` if the contract changes | `nix flake check` builds the APK; `bash tests/live/proxy-app.sh` on a phone for the runtime grant |
+| Add a permission | `AndroidManifest.xml`, then the code that needs it and `Help.java` if the contract changes | `nix flake check` builds the APK; `tests/live/proxy-app.py` on a phone for the runtime grant |
 | Change the SSID gate | `UplinkPolicy.java` for the rule, `Uplink.java` for what it observes | `bash tests/proxy-app.test.sh` — the lock/unlock, match, mismatch and ambiguity cases |
 | Change the tile's click | `TilePlan.java` / `TileCycle.java` / `TileScope.java`; `ProxyTile.java` only sends it | `bash tests/proxy-app.test.sh` — the tile cases |
 | Change what `dumpsys` or `state.txt` says | `ProxyService.dump`, `ConfigStore.publishState`, `BootGate.java` | `bash tests/proxy-app.test.sh` — state text and the egress line; a live run for the real dump |
@@ -391,15 +391,18 @@ text. `AllTests` names the suites; `TestSupport` is the shared harness.
 
 It is also the flake's `unit` check, so `nix flake check` runs it.
 
-Hermetic harness helpers have their own suites, no phone either:
-`bash tests/eta.test.sh` (run estimate), `bash tests/results.test.sh` (CSV
-history importer) and `bash tests/pictures.test.sh` (which frames explain a
-failure).
+Hermetic harness helpers have their own Python suites, no phone either:
+`tests/python/live_harness_tests/` covers the estimate (the branch-for-branch
+replacement for the old `eta.test.sh`), the clock fit, the phone edge, the XML
+reader and the evidence rows. `bash tests/results.test.sh` covers the CSV
+history importer and `bash tests/pictures.test.sh` the planner that picks a
+failed check's frames.
 
-### Live: `bash tests/live/proxy-app.sh`
+### Live: `tests/live/proxy-app.py`
 
 Needs a phone, the SDK and the **test** APK (`build/phone-link-proxy-test.apk`,
-or `PROXY_APP_APK`), which installs as `org.phonelink.proxy.test` with its own
+or `PHONE_APP_APK`; the old `PROXY_APP_APK` and `PROXY_APP_PORT` names still
+work), which installs as `org.phonelink.proxy.test` with its own
 store and listeners. It installs, opens the panel, requires a card to open its
 proxy, checks auto-start and the panel's gates, puts `200` through the tunnel,
 refuses a wrong password, applies anonymous and `any_network`, keeps the port
@@ -407,16 +410,19 @@ closed on an unrelated SSID, exercises profiles and renames over adb, Save and
 Save as, ten proxies, the counters and log, the tile, and uninstalls. It skips
 screen steps on a phone that stays locked, and never runs in `nix flake check`.
 
-- `tests/live/phone.sh` — how to unlock, capture, tap and wait on the phone;
-  the run's step library.
+- `tests/live/live/` — the run: `steps.py` (one function per step with its
+  claims), `runner.py` (verdicts, evidence, ETA, cleanup) and `__main__.py`
+  (`--list` and `--plan` are phone-free).
+- `tests/live/harness/` — how to unlock, capture, tap and wait on the phone, the
+  XML reader, the clock fit and the estimate; the run's tested step library.
 - `devicetest/` — `PanelTests`, installed into the proxy's process by
   `am instrument`, so a claim about the page is a claim about the view tree.
 - `capture/` — the service the harness reads the screen from.
-- `tests/live/clock.sh`, `frames.sh`, `remux.sh`, `pictures.py` — after a run:
-  tie the phone clock to the recording, pull stills, make the MP4 seekable, and
-  pick the frames that explain a failure.
-- `tests/live/eta.sh`, `results.py` — during and after: remaining-time estimate
-  from `timings.csv`, and the queryable copy of past runs.
+- `tests/live/harness/clock.py`, `frames.sh`, `remux.sh`, `pictures.py` — after a
+  run: tie the phone clock to the recording, pull stills, make the MP4 seekable,
+  and pick the frames that explain a failure.
+- `tests/live/harness/eta.py`, `results.py` — during and after: remaining-time
+  estimate from `timings.csv`, and the queryable copy of past runs.
 
 ### What proves what
 
@@ -424,7 +430,7 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
 |---|---|
 | Is the protocol or a pure rule right? | `bash tests/proxy-app.test.sh` |
 | Does the app compile and the APK build? | `nix flake check` (or `./build.sh`) |
-| Does the panel show it, does adb drive it, does a real port serve? | `bash tests/live/proxy-app.sh` |
+| Does the panel show it, does adb drive it, does a real port serve? | `tests/live/proxy-app.py` |
 | Does the egress really leave by cellular, and does the SSID gate close on a real link? | the live run; its tunnel step and its unrelated-SSID step |
 | Is a run slow, or did a check fail before? | `tests/live/results.py`, `result-live/` |
 

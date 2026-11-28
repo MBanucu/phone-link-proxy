@@ -1,4 +1,4 @@
-"""The live estimate of ``tests/live/eta.sh``: medians in, a plan out.
+"""The live estimate that replaced ``tests/live/eta.sh``: medians in, a plan out.
 
 The history is ``result-live/timings.csv`` (or ``timings-partial.csv``): one
 row per step per run, append-only, so the last N rows of a step are its last N
@@ -23,7 +23,7 @@ runs:
   :func:`format` and ``format(value, ".0f")`` use.
 * :func:`left` is bash integer arithmetic: the over-estimate branch truncates.
 
-``eta.sh`` is sourced by ``proxy-app.sh``, not invoked, so it has no command
+``eta.sh`` was sourced by the shell driver, not invoked, so it had no command
 line and neither does this module. ``ticker`` is the one edge: a state file
 and a clock, deliberately thin so a caller can run it in a thread.
 """
