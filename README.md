@@ -306,10 +306,18 @@ first and takes the app's saved proxies with it.
 
   Every run leaves its evidence in `result-live/<UTC start>/` (gitignored, or
   `PHONE_LIVE_ARTIFACTS`): `screen.mp4`, the phone's screen recorded for the
-  whole run, and `ui-NNNNN.xml`, the screen as XML for every change the
-  accessibility capture recorded — 387 of them in the last run, against 122
-  from polling — with `ui-index.csv` giving each one's timestamp and what
-  caused it, so what the phone showed at a moment can be re-read afterwards.
+  whole run, and `ui-NNNNN.xml`, the screen as XML once per capture, with
+  `ui-index.csv` giving each one's timestamp and what caused it, so what the
+  phone showed at a moment can be re-read afterwards. The capture keys on the
+  screen and the harness's requests, not a rate: one file per debounced change
+  while the capture service watches (`change`), one per requested capture while
+  the service is up (`request`; a `wait_for` is followed by one), plus the
+  `watch`/`unwatch` that bracket the recording. How many a run leaves is
+  therefore whatever the screen did and the steps asked for — read it from
+  `ui-index.csv`; a run that opens more dialogs or lets a screen settle
+  differently leaves a different number.
+  With `PHONE_LIVE_DUMPS=uiautomator` the same files come from polling, and the
+  trigger column says `poll`.
   `tests/live/frames.sh result-live/<run>/screen.mp4 0:42 95.5` writes a still
   per moment; it needs ffmpeg on the host. `checks.csv` is the run's verdicts as
   a list: one row per check with the step, the harness file and line that asked
@@ -368,9 +376,7 @@ first and takes the app's saved proxies with it.
   id=adb_state 2000`, and the ten-card list finds `New proxy` under the cards
   with `scroll-to id=new_profile 10000`. Measured on the phone: `tap-scroll` is
   1.0–1.4 s from the broadcast to the tap it took, scrolling included, and
-  `scroll-to` 0.9 s — one message where the harness sent 8–12 — but the run is
-  not faster for it (249.7 s against 239.7 s with one check more): what those
-  loops cost was the waiting for the page, not the round trips.
+  `scroll-to` 0.9 s — one message where the harness sent 8–12.
 
   Everything the phone writes down is on one clock
   (`SystemClock.elapsedRealtimeNanos()`, which counts through deep sleep):
@@ -406,8 +412,8 @@ first and takes the app's saved proxies with it.
   `AccessibilityService` that writes the screen on demand and once per changed
   screen. `adb shell uiautomator dump` costs about 2.5 s here (a cold JVM, then
   the wait for a quiet accessibility window); the service is already connected,
-  so a requested capture is 0.1–0.4 s, and the whole run went from 530 s to
-  under 380 s while making 6 more checks. The harness installs it, enables it through
+  so a requested capture is 0.1–0.4 s (measured on the phone). The harness
+  installs it, enables it through
   `settings put secure enabled_accessibility_services` (and puts the phone's
   previous value back), and uninstalls it at the end; `PHONE_LIVE_DUMPS=uiautomator`
   keeps the slow path, which is also what happens when the capture APK is not

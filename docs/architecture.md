@@ -434,6 +434,14 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
 - `tests/live/harness/eta.py`, `results.py` — during and after: remaining-time
   estimate from `timings.csv`, and the queryable copy of past runs.
 
+Measured on the phone in the runs that introduced these (2026-11-12 and
+2026-11-13): the capture service took a run from 530 s to under 380 s while
+making six more checks, and the scroll/read instructions cut the messages where
+the harness sent 8–12 to one without shortening the run (249.7 s against
+239.7 s with one check more) — what those loops cost was the waiting for the
+page, not the round trips. These are benchmarks, not properties: a step or
+screen change moves them.
+
 ### What proves what
 
 | Question | Command |
