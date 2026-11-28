@@ -71,6 +71,48 @@ HARNESS_PROFILES = (
     "harness-tile-c",
 )
 
+# The daily proxy's dump is live: it carries the counters the proxy updates
+# while it serves. The laptop's own uplink is that proxy, so the harness's
+# traffic moves them even when nothing about the configuration changed. These
+# are the only fields the before/after comparison ignores; a listener's address
+# and port, the package and service identity, the profiles, the actions and the
+# saved configuration stay in the comparison.
+_COUNTER_LINE = re.compile(r"^\s*(?:\|\s*)?(?:state|running|traffic)\b")
+_CLIENTS = re.compile(r"(?P<key>· )\d+ clients?")
+_BYTES = re.compile(r"(?P<key>[↓↑]) \d+(?:\.\d+)? (?:B|kB|MB|GB)")
+_RETRY = re.compile(r"\bretrying (?:now|in \d+s)\b")
+_EPOCH = re.compile(r"(?P<key>\blast_boot\s+no_broadcast\s+)\d+")
+_TIMESTAMP = re.compile(
+    r"(?P<key>\b(?:createTime|lastActivity|executingStart|restartTime|"
+    r"lastUpdateTime|activeSince)=)\S+"
+)
+
+
+def normalized_dump(dump: str) -> str:
+    """A dump with the values that move by themselves replaced by placeholders.
+
+    The service prints its client count and its ↓/↑ byte counters in ``state``,
+    ``running`` and ``traffic``; the ActivityManager header around it prints
+    uptime stamps. None of those are configuration, and the laptop's own
+    connection through the daily proxy changes all of them, so they cannot take
+    part in a before/after comparison. Everything else is left as it was: a
+    changed port, listener address, profile, action or saved configuration is
+    still a difference.
+    """
+    lines = []
+    for line in dump.splitlines():
+        # The client count and the byte counters are the state/running/traffic
+        # lines' own; a saved profile name that happens to look like one is
+        # configuration and stays.
+        if _COUNTER_LINE.match(line) is not None:
+            line = _CLIENTS.sub(r"\g<key><clients>", line)
+            line = _BYTES.sub(r"\g<key> <bytes>", line)
+        line = _RETRY.sub("retrying <when>", line)
+        line = _EPOCH.sub(r"\g<key><time>", line)
+        line = _TIMESTAMP.sub(r"\g<key><time>", line)
+        lines.append(line)
+    return "\n".join(lines)
+
 
 class SelectionError(ValueError):
     """``PHONE_LIVE_ONLY`` named something no step answers to."""
@@ -1494,17 +1536,28 @@ class Driver:
         )
         # The instance the phone lives on: compared whole rather than field by
         # field, because a field that nobody thought to compare is exactly what
-        # a shared store would change.
+        # a shared store would change. Its live counters and uptime stamps are
+        # normalized away first: the laptop's own uplink is this proxy, so the
+        # run's traffic moves them without touching anything structural.
         if self.stable_before:
             stable_after = self.dumpsys_service(self.stable_service)
-            if self.stable_before == stable_after:
+            before = normalized_dump(self.stable_before)
+            after = normalized_dump(stable_after)
+            if before == after:
                 self.expect("the daily proxy is untouched", True, True)
             else:
-                self.expect("the daily proxy is untouched", True, False)
+                self.expect(
+                    "the daily proxy is untouched",
+                    True,
+                    False,
+                    actual_detail="the normalized dump differs (counters and timestamps ignored)",
+                )
                 diff = list(
                     difflib.unified_diff(
-                        self.stable_before.splitlines(),
-                        stable_after.splitlines(),
+                        before.splitlines(),
+                        after.splitlines(),
+                        fromfile="before",
+                        tofile="after",
                         lineterm="",
                     )
                 )

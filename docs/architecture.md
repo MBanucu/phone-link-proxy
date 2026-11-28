@@ -411,8 +411,9 @@ Save as, ten proxies, the counters and log, the tile, and uninstalls. It skips
 screen steps on a phone that stays locked, and never runs in `nix flake check`.
 
 - `tests/live/live/` — the run: `steps.py` (one function per step with its
-  claims), `runner.py` (verdicts, evidence, ETA, cleanup) and `__main__.py`
-  (`--list` and `--plan` are phone-free).
+  claims), `runner.py` (verdicts, evidence, ETA, cleanup — the daily proxy's
+  dump is compared with its live client/byte counters and uptime stamps
+  normalized away) and `__main__.py` (`--list` and `--plan` are phone-free).
 - `tests/live/harness/` — how to unlock, capture, tap and wait on the phone, the
   XML reader, the clock fit and the estimate; the run's tested step library.
 - `devicetest/` — `PanelTests`, installed into the proxy's process by
