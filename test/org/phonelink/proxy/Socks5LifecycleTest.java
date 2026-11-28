@@ -260,6 +260,12 @@ public final class Socks5LifecycleTest {
 
                     // The second close is a no-op, not another shutdown.
                     fixture.server.close();
+                    // close() closes the listener and joins the accept loop
+                    // before returning, so the kernel has no listener left and
+                    // this single probe is deterministic. If the join regresses
+                    // a blocked accept can still complete a handshake.
+                    assertEqual(0, threadsNamed("socks5-accept"),
+                            "accept threads after stop");
 
                     Socket late = new Socket();
                     try {
