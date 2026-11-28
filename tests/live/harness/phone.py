@@ -16,7 +16,9 @@ The shell's observable conventions are kept:
   ``/proc/uptime`` readings around it, in nanoseconds.
 * ``ui_dump`` accepts only a hierarchy that holds the panel (or one of the
   app's own dialogs); anything else gets one ``am start`` and then one Back
-  per call, not one per retry.
+  per call, not one per retry. A system window such as the battery request is
+  read with a full ``uiautomator dump`` on demand: the capture service stays
+  app-only so every other check keeps its timing.
 * A sequence is one broadcast and answers with ``result=0`` and, when the
   script read a field, ``data="..."``. The instruction that stopped it is kept
   for the failure note.
@@ -51,6 +53,7 @@ else:
     from . import clock, clockfit, evidence, uiautomator
 
 REMOTE_DUMP = "/sdcard/proxy-app-ui.xml"
+REMOTE_SYSTEM_DUMP = "/sdcard/proxy-app-system.xml"
 REMOTE_SHOT = "/sdcard/proxy-app-shot.xml"
 REMOTE_RECORDING = "/sdcard/proxy-app.mp4"
 TAP_SERVICE = "org.phonelink.proxy"
@@ -512,6 +515,55 @@ class Phone:
             return uiautomator.Screen.parse(xml)
         except ET.ParseError:
             return None
+
+    # -- a system window, which the capture service cannot see -------------
+    def system_ui_dump(self) -> str:
+        """One full ``uiautomator`` dump, system windows included.
+
+        The capture service is deliberately app-only, so a system dialog such
+        as the battery request is not in its tree. This is the slow look that
+        can see it; it is not used for the panel's own pages.
+        """
+        with self.dump_lock():
+            self.shell_result(
+                "timeout", "8", "uiautomator", "dump", REMOTE_SYSTEM_DUMP,
+                timeout=20,
+            )
+            return self.shell_raw("cat", REMOTE_SYSTEM_DUMP)
+
+    def system_window_has(self, text: str, milliseconds: int = 3000) -> bool:
+        """A full dump holds ``text`` in a node, within the timeout."""
+        deadline = self.now_ms() + milliseconds
+        while True:
+            if uiautomator.has_text(self.system_ui_dump(), text):
+                return True
+            if self.now_ms() >= deadline:
+                return False
+            self.sleep(0.2)
+
+    def system_window_package(self) -> str:
+        """The package whose window holds the focus, or ``""`` when unknown."""
+        match = re.search(
+            r"mCurrentFocus=Window\{[^}]*\s+([A-Za-z0-9_.]+)/",
+            self.current_focus(),
+        )
+        return match.group(1) if match is not None else ""
+
+    def system_window_opened(self, milliseconds: int = 3000) -> bool:
+        """A package other than the app holds the focus within the timeout.
+
+        The OEM's battery dialog wording is not stable, so the started
+        activity is the fallback: if the tap worked, a system window took the
+        focus away from the panel.
+        """
+        deadline = self.now_ms() + milliseconds
+        while True:
+            package = self.system_window_package()
+            if package and package != self.pkg:
+                return True
+            if self.now_ms() >= deadline:
+                return False
+            self.sleep(0.2)
 
     def ui_text(self, resource_id: str) -> str:
         screen = self.ui_screen()

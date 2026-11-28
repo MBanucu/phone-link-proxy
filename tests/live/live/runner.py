@@ -1105,6 +1105,21 @@ class Driver:
             return ""
         return self.phone.ui_dump() or ""
 
+    def system_window_has(self, text: str, milliseconds: int = 3000) -> bool:
+        if self.phone is None:
+            return False
+        return self.phone.system_window_has(text, milliseconds)
+
+    def system_window_opened(self, milliseconds: int = 3000) -> bool:
+        if self.phone is None:
+            return False
+        return self.phone.system_window_opened(milliseconds)
+
+    def system_window_package(self) -> str:
+        if self.phone is None:
+            return ""
+        return self.phone.system_window_package()
+
     def ui_text(self, resource_id: str) -> str:
         if self.phone is None:
             return ""

@@ -188,6 +188,28 @@ class UiautomatorTest(support.Case):
             "panel_where counts the app's resource ids",
         )
 
+    def test_a_system_dump_is_searched_by_text(self) -> None:
+        self.true(
+            uiautomator.has_text(
+                fixtures.BATTERY_SYSTEM_XML,
+                "Let the proxy restart by itself",
+            ),
+            "a system dialog's text is found",
+        )
+        self.true(
+            uiautomator.has_text(fixtures.PANEL_XML, "list title"),
+            "content-desc counts as text too",
+        )
+        self.false(
+            uiautomator.has_text(fixtures.PANEL_XML, "Let the proxy restart by itself"),
+            "the panel alone is not the dialog",
+        )
+        self.false(
+            uiautomator.has_text(fixtures.NO_HIERARCHY, "anything"),
+            "a non-dump holds nothing",
+        )
+        self.false(uiautomator.has_text(fixtures.PANEL_XML, ""), "empty is no needle")
+
     def test_resource_id_forms(self) -> None:
         full = f"{fixtures.RES}:id/header_title"
         self.true(uiautomator.resource_id_matches(full, "header_title"), "bare")

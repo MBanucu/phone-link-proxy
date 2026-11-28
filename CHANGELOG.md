@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the laptop's own uplink is that proxy, so any traffic moved them. Those
   volatile values are normalized before the before/after comparison; a changed
   listener address or port, profile, action or saved configuration still fails.
+- The live run's "the mark opens the battery request" check now reads the
+  system dialog with a full `uiautomator dump` instead of the app-only capture
+  dump, which cannot see a system window. When an OEM's dialog wording is not
+  stable, a system package taking the focus in `dumpsys window` is the
+  evidence, and a tap that starts nothing still fails the check. The battery
+  whitelist is still saved and restored around the step.
 
 ## [0.17.0] - 2026-11-28
 

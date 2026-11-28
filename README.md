@@ -416,7 +416,12 @@ first and takes the app's saved proxies with it.
   child of a scroll view has no place in a dump, and a caller that taps the
   centre of one taps something else), and only the windows of the app in front
   plus its own dialogs, so the status bar and the launcher behind it stay out
-  of the way.
+  of the way. A system window is therefore not its business: the battery
+  request the header warning opens is checked with a full
+  `adb shell uiautomator dump`, and when an OEM's wording moves, with the
+  system package that took the focus in `dumpsys window`. Asking the capture
+  service for that dialog would mean dumping every other app's windows for
+  every check.
 
 - `devicetest/` — the panel's checks that do not need a picture, run by
   the phone itself. `am instrument -w -e first inside-a -e second inside-b
