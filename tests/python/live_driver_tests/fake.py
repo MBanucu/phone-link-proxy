@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
+
+from harness import uiautomator
 
 
 class FakePhone:
@@ -32,6 +35,7 @@ class FakePhone:
         self.shell_answers: list[tuple[str, str]] = []
         self.result_answers: list[tuple[str, int, str]] = []
         self.foreground = False
+        self.ui_xml: str | None = None
         self.calls: list[str] = []
 
     # -- the shell -----------------------------------------------------
@@ -57,10 +61,15 @@ class FakePhone:
 
     # -- the panel and the screen --------------------------------------
     def ui_dump(self) -> str | None:
-        return None
+        return self.ui_xml
 
     def ui_screen(self):
-        return None
+        if self.ui_xml is None:
+            return None
+        try:
+            return uiautomator.Screen.parse(self.ui_xml)
+        except ET.ParseError:
+            return None
 
     def ui_text(self, resource_id: str) -> str:
         return ""

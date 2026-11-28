@@ -417,6 +417,9 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   claims), `runner.py` (verdicts, evidence, ETA, cleanup — the daily proxy's
   dump is compared with its live client/byte counters and uptime stamps
   normalized away) and `__main__.py` (`--list` and `--plan` are phone-free).
+  A saved-profile check reads the service's `saved` block while it runs, the
+  non-secret `saved_index` in `state.txt` when it is stopped, and the list's
+  `card_name` cards as the last resort.
 - `tests/live/harness/` — how to unlock, capture, tap and wait on the phone, the
   XML reader, the clock fit and the estimate; the run's tested step library.
 - `devicetest/` — `PanelTests`, installed into the proxy's process by

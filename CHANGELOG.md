@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the service, which logs its own "starting" lines, so the empty state was
   unreachable although the app was right. The check that All events shows what
   another proxy did is unchanged.
+- The live run's saved-profile checks no longer fail when the app's service is
+  stopped. `saved_lines()` only saw the `saved` block the service prints while
+  it runs, so "New proxy is saved under its name", "ten proxies are saved" and
+  "and it saves an eleventh proxy" read an empty dump even though the profiles
+  were saved. The driver now reads the service dump first, then the non-secret
+  `saved_index` in `state.txt`, then the list's `card_name` values, and a
+  failure still names what it saw and what it wanted.
 - The live run's "the daily proxy is untouched" check no longer fails while
   the host is online. The compare ignored nothing before, but the dump carries
   the proxy's live client count, its ↓/↑ byte counters and uptime stamps, and
