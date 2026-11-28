@@ -285,7 +285,9 @@ first and takes the app's saved proxies with it.
   own store, its own listeners, its own notification and tile, so a run leaves
   the proxy the phone lives on alone — and the run checks that, by reading the
   other instance's dump before it starts and requiring it to read the same
-  when it ends. It unlocks the phone through `PHONE_UNLOCK` — the laptop repository's
+  when it ends, with its live client and byte counters and uptime stamps
+  normalized away because the laptop's own uplink is that proxy. It unlocks
+  the phone through `PHONE_UNLOCK` — the laptop repository's
   `bin/phone-unlock`, which reads the root-only PIN — when `sudo -n` allows it,
   and skips those steps otherwise (the shade ignores tile clicks and uiautomator cannot dump
   a sleeping panel), then: install, open the list, require a card to open its

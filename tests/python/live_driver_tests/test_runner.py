@@ -226,6 +226,132 @@ class PlanTest(support.Case):
         self.contains(plan.lines[0], "plan ", "and the plan line is the shell's")
 
 
+DAILY_DUMP = """\
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  ServiceRecord{7c1d8e5 u0 org.phonelink.proxy/.ProxyService}
+    packageName=org.phonelink.proxy
+    processName=org.phonelink.proxy
+    app=ProcessRecord{5f3a2b1 4321:org.phonelink.proxy/u0a319}
+    createTime=-5m30s123ms lastActivity=-5m30s123ms
+    executingStart=-5m30s123ms restartTime=-5m30s123ms
+    startRequested=true delayedStop=false stopIfKilled=false callStart=false
+    lastStartId=1
+    Service dump:
+    |  Phone link proxy — a SOCKS5 listener
+    |  Right now
+    |  contract_version 1
+    |  action org.phonelink.proxy.action.START gate=foreground
+    |  state       "PhoneLink" listening on 0.0.0.0:1081 · 28 clients
+    |  profile     "PhoneLink"
+    |  running     "PhoneLink" · port 1081 · ↓ 218.8 MB · ↑ 1.2 GB · 28 clients
+    |  traffic     ↓ 218.8 MB · ↑ 1.2 GB in this run
+    |  using       port 1081 · SSID PhoneLink · user proxy
+    |  max_connections 256
+    |  udp         UDP ASSOCIATE supported; BIND refused
+    |  egress      none: waiting for a cellular network, retrying in 8s
+    |  auto-start  true
+    |  oem_autostart unreadable (DokeOS list is signature-protected)
+    |  last_boot   no_broadcast 1730000000000
+    |  adb_wifi    off (Android's switch is off)
+    |  wifi_lock   held · setting on
+    |  tile        PhoneLink
+    |  tile_start  start
+    |  tile_stop   stop
+    |  tile_cycle  both
+    |  saved       "PhoneLink" — port 1081 · SSID PhoneLink · user proxy · auto-start on · wireless debugging off
+"""
+
+# The same instance after traffic crossed it: only the values a live proxy
+# updates by itself, plus the ActivityManager's uptime stamps.
+DAILY_DUMP_WITH_COUNTERS = (
+    DAILY_DUMP.replace("· 28 clients", "· 24 clients")
+    .replace("↓ 218.8 MB", "↓ 219.1 MB")
+    .replace("↑ 1.2 GB", "↑ 1.3 GB")
+    .replace("createTime=-5m30s123ms lastActivity=-5m30s123ms",
+             "createTime=-5m30s123ms lastActivity=-1m2s345ms")
+    .replace("executingStart=-5m30s123ms restartTime=-5m30s123ms",
+             "executingStart=-5m30s123ms restartTime=-1m2s345ms")
+    .replace("no_broadcast 1730000000000", "no_broadcast 1730000042000")
+    .replace("retrying in 8s", "retrying now")
+)
+
+
+class DailyDumpTest(support.Case):
+    def cleanup_driver(self, before: str, after: str, stream: io.StringIO) -> Driver:
+        phone = FakePhone()
+        phone.clock_summary = "16 edges, +/- 4.5 ms, 308 s"
+        phone.clock_fit = "4.5"
+        phone.remuxed = True
+        phone.shell_answers.append(
+            ("dumpsys activity service org.phonelink.proxy/", after)
+        )
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.stable_before = before
+        driver.finished = True
+        return driver
+
+    def test_live_counters_do_not_make_the_daily_proxy_touched(self) -> None:
+        stream = io.StringIO()
+        driver = self.cleanup_driver(DAILY_DUMP, DAILY_DUMP_WITH_COUNTERS, stream)
+        self.same(driver.cleanup(), 0, "counters moving is a green cleanup")
+        output = stream.getvalue()
+        self.contains(
+            output,
+            "PASS the daily proxy is untouched",
+            "the proxy is still untouched when only its counters moved",
+        )
+        self.same(
+            "FAIL the daily proxy is untouched" in output,
+            False,
+            "a live counter is never a failure",
+        )
+
+    def test_a_structural_change_still_fails(self) -> None:
+        changes = [
+            (
+                "a profile removed",
+                DAILY_DUMP.replace(
+                    '    |  saved       "PhoneLink" — port 1081 · SSID PhoneLink · '
+                    "user proxy · auto-start on · wireless debugging off\n",
+                    "",
+                ),
+                'saved       "PhoneLink"',
+            ),
+            (
+                "a port changed",
+                DAILY_DUMP.replace("1081", "1082"),
+                "0.0.0.0:1082",
+            ),
+            (
+                "a listener address changed",
+                DAILY_DUMP.replace("0.0.0.0:1081", "192.168.77.1:1081"),
+                "192.168.77.1:1081",
+            ),
+        ]
+        for label, after, changed in changes:
+            with self.subTest(label):
+                stream = io.StringIO()
+                driver = self.cleanup_driver(DAILY_DUMP, after, stream)
+                self.same(driver.cleanup(), 1, label + " fails the run")
+                output = stream.getvalue()
+                self.contains(
+                    output,
+                    "FAIL the daily proxy is untouched",
+                    label + " is a failure",
+                )
+                self.contains(output, "  expected: true", label + " keeps the expected value")
+                self.contains(
+                    output,
+                    "  actual: the normalized dump differs",
+                    label + " says the normalized dump differs",
+                )
+                self.contains(
+                    output,
+                    changed,
+                    label + " is shown in the normalized difference",
+                )
+
+
 class CleanupTest(support.Case):
     def cleanup_driver(self, phone: FakePhone, stream: io.StringIO, **env) -> Driver:
         driver = driver_for(self, phone=phone, out=stream, env=env)

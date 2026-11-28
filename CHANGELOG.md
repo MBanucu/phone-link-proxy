@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The live run's "the daily proxy is untouched" check no longer fails while
+  the host is online. The compare ignored nothing before, but the dump carries
+  the proxy's live client count, its ↓/↑ byte counters and uptime stamps, and
+  the laptop's own uplink is that proxy, so any traffic moved them. Those
+  volatile values are normalized before the before/after comparison; a changed
+  listener address or port, profile, action or saved configuration still fails.
+
 ## [0.17.0] - 2026-11-28
 
 ### Added
