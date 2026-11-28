@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The live run's header-warning step now follows what the mark actually opens.
+  It waits for the app's own explanation dialog, presses that dialog's `Open
+  settings` button, and only then checks for the system battery request. The
+  explanation is read from the app-only capture dump; the request is read from
+  a full `uiautomator` dump, or from a system package taking the focus when the
+  OEM's wording is not stable. Both dialogs are dismissed and the battery
+  exemption is still saved and restored around the step.
 - The live run's empty-log check under "all events" now clears the ring through
   the panel's own Clear before opening the dialog. Opening the panel can start
   the service, which logs its own "starting" lines, so the empty state was
@@ -27,12 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the laptop's own uplink is that proxy, so any traffic moved them. Those
   volatile values are normalized before the before/after comparison; a changed
   listener address or port, profile, action or saved configuration still fails.
-- The live run's "the mark opens the battery request" check now reads the
-  system dialog with a full `uiautomator dump` instead of the app-only capture
-  dump, which cannot see a system window. When an OEM's dialog wording is not
-  stable, a system package taking the focus in `dumpsys window` is the
-  evidence, and a tap that starts nothing still fails the check. The battery
-  whitelist is still saved and restored around the step.
+- The live run's system battery request check reads the dialog with a full
+  `uiautomator dump` instead of the app-only capture dump, which cannot see a
+  system window. When an OEM's dialog wording is not stable, a system package
+  taking the focus in `dumpsys window` is the evidence, and a tap that starts
+  nothing still fails the check. The battery whitelist is still saved and
+  restored around the step.
 
 ## [0.17.0] - 2026-11-28
 

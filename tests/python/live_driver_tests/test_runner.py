@@ -12,7 +12,7 @@ import csv
 import io
 import unittest
 
-from ..live_harness_tests import support
+from ..live_harness_tests import fixtures, support
 from harness import evidence
 from live.runner import Driver, Paths, build_plan
 from live.steps import step_header_warning, step_new_proxy, step_stop
@@ -153,16 +153,51 @@ class VerdictTest(support.Case):
 
 
 class HeaderWarningPhone(FakePhone):
-    """A phone whose system-window look the header-warning test can script."""
+    """A phone whose app dialog and system-window look the tests can script."""
 
-    def __init__(self, *, text: bool = False, window: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        dialog: bool = True,
+        text: bool = False,
+        window: bool = False,
+        dialog_stays: bool = False,
+    ) -> None:
         super().__init__()
+        self.dialog = dialog
+        self.dialog_stays = dialog_stays
         self.system_text = text
         self.system_window = window
+        self.app_looks: list[tuple] = []
         self.system_looks: list[tuple] = []
+        self.taps: list[str] = []
+        self.backs = 0
+        self.ui_dump_calls = 0
+        self.ui_xml = fixtures.BATTERY_APP_XML if dialog else fixtures.PANEL_XML
 
-    def ui_screen(self):
-        return _Showing()
+    def app_dialog_dump(
+        self, title: str, button: str = "", milliseconds: int = 3000
+    ) -> str:
+        self.app_looks.append((title, button, milliseconds))
+        return self.ui_xml if self.dialog else ""
+
+    def ui_dump(self):
+        self.ui_dump_calls += 1
+        return self.ui_xml
+
+    def ui_tap_id(self, resource_id: str) -> bool:
+        self.taps.append(resource_id)
+        self.dialog = self.dialog_stays
+        return True
+
+    def back(self) -> bool:
+        self.backs += 1
+        # The first Back closes the system request; a build that leaves the
+        # app's dialog up needs the second one.
+        if self.dialog_stays and self.backs == 1:
+            return True
+        self.dialog = False
+        return True
 
     def system_window_has(self, text: str, milliseconds: int = 3000) -> bool:
         self.system_looks.append(("text", text, milliseconds))
@@ -176,37 +211,47 @@ class HeaderWarningPhone(FakePhone):
         return "com.android.settings" if self.system_text or self.system_window else ""
 
 
-class _Showing:
-    """The panel is on screen; only the system-window answer is under test."""
-
-    def has_resource_id(self, resource_id: str) -> bool:
-        return True
-
-
 class HeaderWarningTest(support.Case):
-    def test_the_battery_claim_reads_the_system_window(self) -> None:
+    def test_the_mark_explains_the_battery_request_first(self) -> None:
         phone = HeaderWarningPhone(text=True)
         stream = io.StringIO()
         driver = driver_for(self, phone=phone, out=stream)
         driver.step("header warning")
         step_header_warning(driver)
         self.same(
+            phone.app_looks[0],
+            (
+                "Exempt the proxy from battery optimization",
+                "Open settings",
+                3000,
+            ),
+            "the app's explanation is read from the app-only dump and waited for",
+        )
+        self.same(phone.taps, ["button1"], "Open settings is the button that is pressed")
+        self.same(
             phone.system_looks[0],
             ("text", "Let the proxy restart by itself", 2000),
-            "the app-only dumper is not asked for the system dialog",
+            "the system text comes from the full dump after the button",
+        )
+        output = stream.getvalue()
+        self.contains(
+            output,
+            "PASS the mark explains the battery request",
+            "the app dialog settles its claim",
         )
         self.contains(
-            stream.getvalue(),
-            "PASS the mark opens the battery request",
-            "the dialog text settles the claim",
+            output,
+            "PASS Open settings asks the system for the exemption",
+            "the system text settles the second claim",
         )
+        self.same(phone.backs, 1, "one Back closes the system request")
         self.contains(
             "\n".join(phone.calls),
             "cmd deviceidle whitelist -org.phonelink.proxy.test",
             "the exemption is taken away before the tap",
         )
 
-    def test_the_battery_claim_falls_back_to_the_system_focus(self) -> None:
+    def test_the_system_claim_falls_back_to_the_focus(self) -> None:
         phone = HeaderWarningPhone(window=True)
         stream = io.StringIO()
         driver = driver_for(self, phone=phone, out=stream)
@@ -222,23 +267,55 @@ class HeaderWarningTest(support.Case):
         )
         self.contains(
             stream.getvalue(),
-            "PASS the mark opens the battery request",
+            "PASS Open settings asks the system for the exemption",
             "the system window settles the claim",
         )
+        self.same(
+            phone.ui_dump_calls,
+            0,
+            "a failed system dump never falls back to the app-only dumper",
+        )
 
-    def test_the_battery_claim_fails_without_a_system_window(self) -> None:
-        phone = HeaderWarningPhone()
+    def test_a_missing_app_dialog_fails_with_the_panel_dump(self) -> None:
+        phone = HeaderWarningPhone(dialog=False)
         stream = io.StringIO()
         driver = driver_for(self, phone=phone, out=stream)
         driver.step("header warning")
         step_header_warning(driver)
         output = stream.getvalue()
-        self.contains(output, "FAIL the mark opens the battery request", "it fails")
-        self.contains(output, "  expected: true", "the expected value is printed")
         self.contains(
             output,
-            "no system text and no system window took the focus",
-            "the actual value says where it looked",
+            "FAIL the mark explains the battery request",
+            "the missing explanation is named",
+        )
+        self.contains(
+            output,
+            '  expected: the app dialog "Exempt the proxy from battery optimization" '
+            'or its "Open settings" button',
+            "the expected line names the dialog it looked for",
+        )
+        self.contains(
+            output,
+            '  actual: "Proxies", "New proxy"',
+            "the actual line shows the panel that was on screen",
+        )
+        self.same(phone.taps, [], "Open settings is not pressed without the dialog")
+        self.same(
+            phone.system_looks,
+            [],
+            "no system claim is made when the dialog never appeared",
+        )
+
+    def test_a_build_that_leaves_the_dialog_up_gets_a_second_back(self) -> None:
+        phone = HeaderWarningPhone(text=True, dialog_stays=True)
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.step("header warning")
+        step_header_warning(driver)
+        self.same(
+            phone.backs,
+            2,
+            "one Back for the system request and one for the app's dialog",
         )
 
 

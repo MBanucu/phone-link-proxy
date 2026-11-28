@@ -291,8 +291,9 @@ first and takes the app's saved proxies with it.
   `bin/phone-unlock`, which reads the root-only PIN — when `sudo -n` allows it,
   and skips those steps otherwise (the shade ignores tile clicks and uiautomator cannot dump
   a sleeping panel), then: install, open the list, require a card to open its
-  proxy, `auto_start` showing on the `Service` segment, the header warning and
-  the battery request, `200` through the tunnel, a wrong password refused, the
+  proxy, `auto_start` showing on the `Service` segment, the header warning,
+  the app's explanation dialog it opens and the system battery request its
+  `Open settings` asks for, `200` through the tunnel, a wrong password refused, the
   `anonymous` box applied by the one button, an unrelated SSID keeping the port
   closed with the service up, `any_network` bypassing the predicate, profiles
   saved and loaded over adb, `Save` on both segments, a card starting and
@@ -416,8 +417,9 @@ first and takes the app's saved proxies with it.
   child of a scroll view has no place in a dump, and a caller that taps the
   centre of one taps something else), and only the windows of the app in front
   plus its own dialogs, so the status bar and the launcher behind it stay out
-  of the way. A system window is therefore not its business: the battery
-  request the header warning opens is checked with a full
+  of the way. A system window is therefore not its business: the app's own
+  explanation dialog is read from the capture service, and the battery request
+  its `Open settings` button asks for is checked with a full
   `adb shell uiautomator dump`, and when an OEM's wording moves, with the
   system package that took the focus in `dumpsys window`. Asking the capture
   service for that dialog would mean dumping every other app's windows for
