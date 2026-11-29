@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Callable, Iterable, TextIO
 from harness import evidence
 
 if TYPE_CHECKING:
-    from .runner import Paths
+    from .plan import Paths
 
 
 def _show(value) -> str:

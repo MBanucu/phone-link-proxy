@@ -14,8 +14,10 @@ import unittest
 from unittest import mock
 
 from ..live_harness_tests import fixtures, support
+from live import plan as plan_module
 from live import runner as runner_module
-from live.runner import Driver, Paths, build_plan
+from live.plan import Paths, build_plan
+from live.runner import Driver
 from live.steps import Step, step_header_warning, step_new_proxy
 from .fake import FakePhone
 
@@ -86,7 +88,7 @@ class RunLoopTest(support.Case):
             Step("passing", passing, ("the first step passes",)),
             Step("failing", failing, ("the second step fails",)),
         ]
-        with mock.patch.object(runner_module, "STEPS", table):
+        with mock.patch.object(plan_module, "STEPS", table):
             driver.run()
         driver.flush_step()
 
@@ -138,7 +140,7 @@ class RunLoopTest(support.Case):
             Step("install", lambda d: None, ()),
             Step("target", target, ("the target passes",)),
         ]
-        with mock.patch.object(runner_module, "STEPS", table), mock.patch.object(
+        with mock.patch.object(plan_module, "STEPS", table), mock.patch.object(
             runner_module, "preamble", lambda d: d.step("preamble")
         ):
             driver.run()

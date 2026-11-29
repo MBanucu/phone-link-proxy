@@ -19,17 +19,16 @@ import signal
 import sys
 from pathlib import Path
 
-from .runner import (
-    Driver,
+from .plan import (
     Paths,
     SelectionError,
-    _signal_exit,
     build_plan,
     normalize_only,
     unmet_preconditions,
     utc_run_id,
     wanted_steps,
 )
+from .runner import Driver, _signal_exit
 from .steps import STEPS
 
 

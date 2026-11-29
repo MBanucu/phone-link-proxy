@@ -9,7 +9,8 @@ from unittest import mock
 
 from ..live_harness_tests import support
 from harness import evidence
-from live.runner import Driver, Paths
+from live.plan import Paths
+from live.runner import Driver
 from live.steps import step_stop
 from live.verdicts import Verdicts
 from .fake import FakePhone
