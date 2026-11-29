@@ -417,7 +417,8 @@ Save as, ten proxies, the counters and log, the tile, and uninstalls. It skips
 screen steps on a phone that stays locked, and never runs in `nix flake check`.
 
 - `tests/live/live/` — the run: `steps.py` (one function per step with its
-  claims), `runner.py` (verdicts, evidence, ETA, cleanup — the daily proxy's
+  claims), `verdicts.py` (`PASS`/`FAIL`, `checks.csv`, `failures.csv` and the
+  failure context), `runner.py` (evidence, ETA, cleanup — the daily proxy's
   dump is compared with its live client/byte counters and uptime stamps
   normalized away) and `__main__.py` (`--list` and `--plan` are phone-free).
   A saved-profile check reads the service's `saved` block while it runs, the

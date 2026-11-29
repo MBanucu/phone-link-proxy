@@ -6,8 +6,11 @@ each, and a run folder whose CSVs are the record. This package keeps that shape:
 * :mod:`live.steps` holds the steps in the order a full run takes them. Every
   step is a function named after itself and declares the claims it can print;
   ``PHONE_LIVE_ONLY`` selects among them by the same names the log prints.
-* :mod:`live.runner` holds the run: the verdicts, the evidence files, the ETA,
-  the phone edge and the cleanup that puts the phone back.
+* :mod:`live.verdicts` decides a claim: it prints ``PASS``/``FAIL``, appends
+  the ``checks.csv`` row, records where a failure sits in the recording and
+  prints the failure context.
+* :mod:`live.runner` holds the run: the evidence files, the ETA, the phone edge
+  and the cleanup that puts the phone back.
 * :mod:`live.__main__` is the command line. ``--list`` and ``--plan`` are
   phone-free on purpose: they are how the step table and the estimate can be
   compared with the shell harness without a phone.
@@ -22,4 +25,4 @@ tests do that). ``tests/live/proxy-app.py`` is the same command for a shell.
 
 from __future__ import annotations
 
-__all__ = ["runner", "steps"]
+__all__ = ["runner", "steps", "verdicts"]
