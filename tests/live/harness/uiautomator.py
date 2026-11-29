@@ -213,6 +213,26 @@ def has_package(xml: str, package: str) -> bool:
     return f'package="{package}"' in xml
 
 
+def dialog_package(xml: str) -> str:
+    """The package of the platform dialog in this dump, or ``""``.
+
+    A full ``uiautomator dump`` is of the window that has the focus, and the
+    platform marks a dialog's title ``android:id/alertTitle`` (OEMs keep the
+    id). The package is the dialog's owner, which is how a system prompt is
+    told apart from the app's own dialog without reading its wording: Android
+    16 says "Let app always run in background?" where older releases said
+    "Let the proxy restart by itself".
+    """
+    try:
+        screen = Screen.parse(xml)
+    except ET.ParseError:
+        return ""
+    for node in screen:
+        if resource_id_matches(node.resource_id, "alertTitle"):
+            return node.package
+    return ""
+
+
 def has_text(xml: str, needle: str) -> bool:
     """Whether any node's text or content-desc holds ``needle``.
 

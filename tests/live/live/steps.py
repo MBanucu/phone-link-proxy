@@ -256,18 +256,26 @@ def step_header_warning(d: "Driver") -> None:
         actual_detail=_app_dump_detail(dialog or d.ui_dump_text()),
     )
     tapped = d.ui_tap_id("button1") if dialog else False
-    # Open settings asks the system. #92's full uiautomator dump is the only
-    # look that can see the request text; when this OEM's wording moves, a
-    # system package taking the focus is the evidence. The app-only dump is
-    # never used for this claim.
+    # Open settings asks the system. The wording moves between releases
+    # (Android 12: "Let the proxy restart by itself"; Android 16: "Let app
+    # always run in background?"), so the full uiautomator dump is accepted in
+    # two forms: the old request text, or a platform dialog owned by a package
+    # other than the app's. #92's dump is the only look that can see either;
+    # the app-only dump is never used for this claim. A dialog window often
+    # has no `pkg/activity` in `mCurrentFocus`, so focus is the last resort.
     system_text = (
         d.system_window_has(BATTERY_REQUEST, 2000) if tapped else False
     )
-    opened = system_text
+    system_dialog = (
+        d.system_dialog_package(2000) if tapped and not system_text else ""
+    )
+    opened = bool(system_text or system_dialog)
     if not opened and tapped:
         opened = d.system_window_opened(2000)
     if system_text:
         actual = "the full dump held the system request text"
+    elif system_dialog:
+        actual = f"a system dialog from {system_dialog} took the screen"
     elif opened:
         actual = "a system window took the focus"
     elif tapped:
@@ -287,6 +295,7 @@ def step_header_warning(d: "Driver") -> None:
         opened,
         expected_detail=(
             f'the request text "{BATTERY_REQUEST}" in a full uiautomator dump, '
+            "a system dialog owned by another package, "
             "or a system package taking the focus"
         ),
         actual_detail=actual,

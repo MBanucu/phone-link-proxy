@@ -78,6 +78,20 @@ BATTERY_SYSTEM_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 </hierarchy>
 """
 
+# The Android 16 battery prompt, copied from ui-00035.xml of the
+# 20261129T113640Z run: the owner is Settings and the wording is not the one
+# the harness used to look for.
+BATTERY_SYSTEM_ANDROID16_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.settings" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[36,1078][1404,2201]">
+    <node index="0" text="Let app always run in background?" resource-id="android:id/alertTitle" class="android.widget.TextView" package="com.android.settings" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[196,1214][1244,1396]" />
+    <node index="1" text="Allowing Phone link proxy (test) to always run in the background may reduce battery life." resource-id="android:id/message" class="android.widget.TextView" package="com.android.settings" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,1428][1340,1889]" />
+    <node index="2" text="Deny" resource-id="android:id/button2" class="android.widget.Button" package="com.android.settings" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[780,1905][1036,2121]" />
+    <node index="3" text="Allow" resource-id="android:id/button1" class="android.widget.Button" package="com.android.settings" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[1036,1905][1292,2121]" />
+  </node>
+</hierarchy>
+"""
+
 WINDOW_FOCUS_APP = (
     "  mCurrentFocus=Window{abc u0 org.phonelink.proxy.test/.MainActivity}\n"
 )

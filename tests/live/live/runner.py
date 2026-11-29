@@ -1198,6 +1198,11 @@ class Driver:
             return False
         return self.phone.system_window_opened(milliseconds)
 
+    def system_dialog_package(self, milliseconds: int = 3000) -> str:
+        if self.phone is None:
+            return ""
+        return self.phone.system_dialog_package(milliseconds)
+
     def system_window_package(self) -> str:
         if self.phone is None:
             return ""

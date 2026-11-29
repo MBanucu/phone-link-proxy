@@ -210,6 +210,40 @@ class UiautomatorTest(support.Case):
         )
         self.false(uiautomator.has_text(fixtures.PANEL_XML, ""), "empty is no needle")
 
+    def test_a_platform_dialog_names_its_owner(self) -> None:
+        # Android 16's battery prompt, taken from a run: Settings owns it, and
+        # the wording is none of the strings the harness knows.
+        self.same(
+            uiautomator.dialog_package(fixtures.BATTERY_SYSTEM_ANDROID16_XML),
+            "com.android.settings",
+            "the alert's package is the dialog's owner",
+        )
+        self.same(
+            uiautomator.dialog_package(fixtures.ALERT_XML),
+            "android",
+            "an older platform dialog is owned by android",
+        )
+        self.same(
+            uiautomator.dialog_package(fixtures.BATTERY_APP_XML),
+            fixtures.PACKAGE,
+            "the app's own dialog is owned by the app",
+        )
+        self.same(
+            uiautomator.dialog_package(fixtures.BATTERY_SYSTEM_XML),
+            "",
+            "a dialog without a title is not matched by a button",
+        )
+        self.same(
+            uiautomator.dialog_package(fixtures.PANEL_XML),
+            "",
+            "a panel has no dialog",
+        )
+        self.same(
+            uiautomator.dialog_package(fixtures.NO_HIERARCHY),
+            "",
+            "a non-dump owns nothing",
+        )
+
     def test_resource_id_forms(self) -> None:
         full = f"{fixtures.RES}:id/header_title"
         self.true(uiautomator.resource_id_matches(full, "header_title"), "bare")

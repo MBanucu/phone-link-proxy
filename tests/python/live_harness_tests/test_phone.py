@@ -450,6 +450,65 @@ class PhoneTest(support.Case):
             "a system window took the focus",
         )
 
+    def test_system_dialog_package_reads_the_owners_name(self) -> None:
+        # A dialog window has no `pkg/activity` in `mCurrentFocus`, so the
+        # full dump is the only place the owner is named (issue #123).
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-system.xml",
+                    "out": "UI hierchary dumped to: /sdcard/proxy-app-system.xml\n",
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-system.xml",
+                    "out": fixtures.BATTERY_SYSTEM_ANDROID16_XML,
+                },
+            ]
+        )
+        self.same(
+            self.phone.system_dialog_package(0),
+            "com.android.settings",
+            "the system prompt's owner is the evidence",
+        )
+        self.false(
+            "dumpsys" in "\n".join(self.commands()),
+            "no focus call is needed when the dump names the owner",
+        )
+
+    def test_the_apps_own_dialog_is_not_a_system_dialog(self) -> None:
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-system.xml",
+                    "out": "UI hierchary dumped to: /sdcard/proxy-app-system.xml\n",
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-system.xml",
+                    "out": fixtures.BATTERY_APP_XML,
+                },
+            ]
+        )
+        self.same(
+            self.phone.system_dialog_package(0),
+            "",
+            "the app promising the same thing is not the system asking",
+        )
+
+    def test_system_dialog_package_times_out_without_one(self) -> None:
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "uiautomator dump /sdcard/proxy-app-system.xml",
+                    "out": "UI hierchary dumped to: /sdcard/proxy-app-system.xml\n",
+                },
+                {
+                    "match": "cat /sdcard/proxy-app-system.xml",
+                    "out": fixtures.PANEL_XML,
+                },
+            ]
+        )
+        self.same(self.phone.system_dialog_package(0), "", "the panel is not a dialog")
+
     def test_app_dialog_dump_prefers_the_capture_service(self) -> None:
         # The app's explanation is the app's own window, so the fast app-only
         # capture dump is the one that reads it.

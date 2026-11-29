@@ -271,12 +271,14 @@ class HeaderWarningPhone(FakePhone):
         text: bool = False,
         window: bool = False,
         dialog_stays: bool = False,
+        system_dialog: str = "",
     ) -> None:
         super().__init__()
         self.dialog = dialog
         self.dialog_stays = dialog_stays
         self.system_text = text
         self.system_window = window
+        self.system_dialog = system_dialog
         self.app_looks: list[tuple] = []
         self.system_looks: list[tuple] = []
         self.taps: list[str] = []
@@ -311,6 +313,10 @@ class HeaderWarningPhone(FakePhone):
     def system_window_has(self, text: str, milliseconds: int = 3000) -> bool:
         self.system_looks.append(("text", text, milliseconds))
         return self.system_text
+
+    def system_dialog_package(self, milliseconds: int = 3000) -> str:
+        self.system_looks.append(("dialog", milliseconds))
+        return self.system_dialog
 
     def system_window_opened(self, milliseconds: int = 3000) -> bool:
         self.system_looks.append(("opened", milliseconds))
@@ -370,9 +376,10 @@ class HeaderWarningTest(support.Case):
             phone.system_looks,
             [
                 ("text", "Let the proxy restart by itself", 2000),
+                ("dialog", 2000),
                 ("opened", 2000),
             ],
-            "an unstable string falls back to the started system window",
+            "an unstable string falls back to the system dialog, then the focus",
         )
         self.contains(
             stream.getvalue(),
@@ -383,6 +390,41 @@ class HeaderWarningTest(support.Case):
             phone.ui_dump_calls,
             0,
             "a failed system dump never falls back to the app-only dumper",
+        )
+
+    def test_android16s_prompt_settles_the_claim_without_its_wording(self) -> None:
+        # ui-00035.xml of the 20261129T113640Z run: Android 16 says "Let app
+        # always run in background?", owned by Settings, and mCurrentFocus
+        # names no activity for a dialog window.
+        phone = HeaderWarningPhone(system_dialog="com.android.settings")
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.step("header warning")
+        step_header_warning(driver)
+        self.contains(
+            stream.getvalue(),
+            "PASS Open settings asks the system for the exemption",
+            "a platform dialog from a system package settles the claim",
+        )
+        self.same(
+            phone.system_looks,
+            [
+                ("text", "Let the proxy restart by itself", 2000),
+                ("dialog", 2000),
+            ],
+            "the dump names the owner, so the focus is never asked",
+        )
+
+    def test_the_apps_own_dialog_does_not_settle_the_system_claim(self) -> None:
+        phone = HeaderWarningPhone()
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+        driver.step("header warning")
+        step_header_warning(driver)
+        self.contains(
+            stream.getvalue(),
+            "FAIL Open settings asks the system for the exemption",
+            "the app's own dialog is not the system's answer",
         )
 
     def test_a_missing_app_dialog_fails_with_the_panel_dump(self) -> None:
