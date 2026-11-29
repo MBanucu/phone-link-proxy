@@ -21,5 +21,6 @@ __all__ = [
     "eta",
     "evidence",
     "phone",
+    "screenstream",
     "uiautomator",
 ]
