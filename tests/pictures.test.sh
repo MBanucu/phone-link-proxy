@@ -107,7 +107,40 @@ check,step,start_ns,fail_ns,end_ns
 2,late,10000000000,15000000000,20000000000
 EOF
 plan=$(python3 "$PICTURES" --plan "$RUN" --duration 5 2>/dev/null)
-same "$(name frame-2-step-end.png)" 5.000 'a frame past the end of a recording is clamped to its length'
+same "$(name frame-2-step-end.png)" 4.950 'a frame past the end of a recording is clamped inside its length'
+
+# A failure at the last instant of the recording: the capture is stamped where
+# `ffprobe` reports the duration (43.860511 s), and the step ends far past it.
+# `-ss <duration>` has no frame to decode, so every planned instant stays just
+# inside the file, including the capture's "after" offset and the step's end.
+cat >"$RUN/clock.txt" <<'EOF'
+# the recording's own seconds: a device instant is the instant in the video
+ref_ns 0
+offset_s 0.000000000
+drift 1.0
+EOF
+cat >"$RUN/failures.csv" <<'EOF'
+check,step,start_ns,fail_ns,end_ns
+3,last instant,43000000000,43861000000,60000000000
+EOF
+cat >"$RUN/actions.csv" <<'EOF'
+start_ns,end_ns,kind,detail
+EOF
+cat >"$RUN/input.csv" <<'EOF'
+start_ns,end_ns,kind,what
+EOF
+cat >"$RUN/ui-index.csv" <<'EOF'
+n,device_ns,wall_ms,trigger
+1,43861000000,1794795270752,change
+EOF
+plan=$(python3 "$PICTURES" --plan "$RUN" --duration 43.860511 2>/dev/null)
+same "$(name frame-3-capture-1-after.png)" 43.811 'a capture at the recording end is taken just inside the file'
+same "$(name frame-3-step-end.png)" 43.811 'and so is an instant well past the end'
+if printf '%s\n' "$plan" | awk -F, '$2 + 0 >= 43.860511 || $2 + 0 < 0 { bad = 1 } END { exit bad }'; then
+  ok 'every planned instant of a failure at the end is inside the recording'
+else
+  bad 'every planned instant of a failure at the end is inside the recording' "$plan"
+fi
 
 # A green run leaves no failures, and that is nothing to pull, not an error.
 cat >"$RUN/failures.csv" <<'EOF'

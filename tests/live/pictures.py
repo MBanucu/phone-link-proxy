@@ -41,6 +41,14 @@ import tempfile
 from pathlib import Path
 
 
+# How far inside the recording's end a frame is taken. `ffprobe` reports the
+# container's duration, and `-ss <duration>` lands past the last frame the
+# decoder can produce, so a step that runs to the end of a recording needs an
+# instant that is decodable: one frame at 30 fps is 0.033 s, and 0.05 s leaves
+# room for a last frame whose pts is a little short of the container's end.
+END_MARGIN = 0.05
+
+
 def read_clock(run: Path) -> tuple[float, float, float]:
     """clock.txt: video_seconds = offset + drift * (device_ns - ref) / 1e9."""
     values: dict[str, float] = {}
@@ -145,10 +153,12 @@ def by_failure(run: Path, before: float, after: float, duration: float | None):
         offsets.append(("step-end", video_seconds(clock, end)))
         frames = []
         for name, seconds in offsets:
+            # A frame is never asked for before the recording begins, nor at or
+            # past its end: clamp into the file, not onto its boundary.
+            if duration is not None:
+                seconds = min(seconds, max(0.0, duration - END_MARGIN))
             if seconds < 0:
                 seconds = 0.0
-            if duration is not None and seconds > duration:
-                seconds = max(0.0, duration)
             frames.append((f"frame-{check}-{name}.png", seconds))
         yield check, frames
 
