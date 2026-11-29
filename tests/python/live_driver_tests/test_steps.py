@@ -18,7 +18,12 @@ from unittest import mock
 from ..live_harness_tests import support
 from live import __main__ as entry
 from live import steps
-from live.runner import SelectionError, eta_order, wanted_steps
+from live.runner import (
+    SelectionError,
+    eta_order,
+    unmet_preconditions,
+    wanted_steps,
+)
 
 # The shell's STEPS array at tests/live/proxy-app.sh:2268, kept verbatim.
 SHELL_STEPS = (
@@ -156,6 +161,127 @@ class StepTableTest(support.Case):
             ["unlock", "install", "preamble", "stop"],
             "a filtered plan prices the steps it asked for and its preamble",
         )
+
+    def test_a_declared_precondition_is_an_earlier_step(self) -> None:
+        names = [item.name for item in steps.STEPS]
+        for item in steps.STEPS:
+            for need in item.needs:
+                self.same(
+                    need in names,
+                    True,
+                    f"`{item.name}` names a real step as its precondition",
+                )
+                self.same(
+                    names.index(need) < names.index(item.name),
+                    True,
+                    f"`{item.name}` needs `{need}`, which runs before it",
+                )
+
+    def test_header_warning_declares_auto_start_and_card_toggle_does_not(
+        self,
+    ) -> None:
+        warning = next(item for item in steps.STEPS if item.name == "header warning")
+        card = next(item for item in steps.STEPS if item.name == "card toggle")
+        self.same(
+            warning.needs,
+            ("auto start",),
+            "the mark needs the state the auto start step saves",
+        )
+        self.same(card.needs, (), "card toggle starts and stops its own proxy")
+
+
+class PreconditionTest(support.Case):
+    def test_a_selection_without_the_state_is_named(self) -> None:
+        self.same(
+            unmet_preconditions(wanted_steps("header warning")),
+            [("header warning", "auto start")],
+            "the missing step is named",
+        )
+
+    def test_a_selection_with_the_precondition_is_complete(self) -> None:
+        self.same(
+            unmet_preconditions(wanted_steps("auto start,header warning")),
+            [],
+            "asking for both leaves no gap",
+        )
+        self.same(
+            unmet_preconditions(wanted_steps("card toggle")),
+            [],
+            "a self-contained step has no gap",
+        )
+
+    def test_the_error_names_both_steps(self) -> None:
+        stream = io.StringIO()
+        entry.print_precondition_error(
+            [("header warning", "auto start")], stream
+        )
+        output = stream.getvalue()
+        self.contains(
+            output,
+            '"header warning" needs "auto start"',
+            "the error names the step and the state it does not set",
+        )
+        self.contains(
+            output,
+            '--only "auto start,header warning"',
+            "and says how to ask for both",
+        )
+
+    def test_only_fails_fast_and_never_constructs_a_phone(self) -> None:
+        with mock.patch.object(entry, "print_precondition_error") as printed:
+            with mock.patch(
+                "live.runner.Phone", side_effect=AssertionError("phone")
+            ):
+                code = entry.main(["--only", "header warning"])
+        self.same(code, 2, "a selection without its precondition is refused")
+        self.same(
+            printed.call_args.args[0],
+            [("header warning", "auto start")],
+            "the refused selection names the missing step",
+        )
+
+    def test_the_environment_selection_has_the_same_guard(self) -> None:
+        with mock.patch.dict(
+            os.environ, {"PHONE_LIVE_ONLY": "header warning"}, clear=False
+        ):
+            with mock.patch.object(entry, "print_precondition_error") as printed:
+                code = entry.main([])
+        self.same(code, 2, "PHONE_LIVE_ONLY is guarded like --only")
+        self.same(
+            printed.call_args.args[0],
+            [("header warning", "auto start")],
+            "and names the same missing step",
+        )
+
+    def test_plan_refuses_the_gap_before_reading_history(self) -> None:
+        with mock.patch.object(entry, "print_precondition_error") as printed:
+            code = entry.main(["--plan", "--only", "header warning"])
+        self.same(code, 2, "--plan refuses an impossible selection too")
+        self.same(
+            printed.call_args.args[0],
+            [("header warning", "auto start")],
+            "the plan error names the dependency",
+        )
+
+    def test_plan_accepts_the_selection_with_its_precondition(self) -> None:
+        timings = self.sandbox.write(
+            "result-live/timings.csv",
+            "run,step,seconds,passed,failed,status\n",
+        )
+        with mock.patch.dict(
+            os.environ, {"PHONE_LIVE_TIMINGS": str(timings)}, clear=False
+        ):
+            output = captured(
+                entry.main, ["--plan", "--only", "auto start,header warning"]
+            )
+        self.contains(output, "plan ", "the plan is printed")
+        self.contains(
+            output,
+            "a partial run: only auto start,header warning",
+            "the run says it is partial",
+        )
+        self.contains(output, "auto start", "the precondition is priced")
+        self.contains(output, "header warning", "and so is the step asked for")
 
 
 class PhoneFreeModeTest(support.Case):
