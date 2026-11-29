@@ -1,4 +1,4 @@
-"""The run's own logic: verdict rows, timings, settings, plan and cleanup.
+"""The run's own logic: timings, settings, plan and cleanup.
 
 Everything here drives a ``FakePhone``: no adb, no uiautomator, no recording.
 The claims are the real ones from ``live.steps``, so a broken claim is proven
@@ -14,10 +14,9 @@ import unittest
 from unittest import mock
 
 from ..live_harness_tests import fixtures, support
-from harness import evidence
 from live import runner as runner_module
 from live.runner import Driver, Paths, build_plan
-from live.steps import Step, step_header_warning, step_new_proxy, step_stop
+from live.steps import Step, step_header_warning, step_new_proxy
 from .fake import FakePhone
 
 
@@ -56,108 +55,6 @@ def driver_for(
     )
     driver.open_evidence()
     return driver
-
-
-class VerdictTest(support.Case):
-    def test_a_check_row_keeps_the_shells_eight_columns(self) -> None:
-        driver = driver_for(self)
-        driver.step("panel")
-        driver.expect("the panel opens", True, False)
-        driver.flush_step()
-        rows = list(
-            csv.reader(self.text(driver.paths.checks).splitlines())
-        )
-        self.same(
-            rows[0],
-            evidence.CHECKS_HEADER.split(","),
-            "checks.csv keeps its header",
-        )
-        row = rows[1]
-        self.same(row[:3], ["20261128T120000Z", "panel", "fail"], "the run, step and verdict")
-        self.contains(row[3], "tests/python/live_driver_tests/test_runner.py", "the file")
-        self.same(row[4].isdigit(), True, "the line is a number")
-        self.same(row[5], "test_a_check_row_keeps_the_shells_eight_columns", "the function")
-        self.same(row[6].isdigit(), True, "the decision is a millisecond stamp")
-        self.same(row[7], "the panel opens", "the claim, unquoted by the reader")
-
-    def test_a_broken_claim_prints_expected_and_actual(self) -> None:
-        stream = io.StringIO()
-        driver = driver_for(self, out=stream)
-        driver.step("panel")
-        passed = driver.expect("the panel opens", True, False)
-        self.same(passed, False, "the claim failed")
-        output = stream.getvalue()
-        self.contains(output, "FAIL the panel opens", "the FAIL line names the claim")
-        self.contains(output, "  expected: true", "the expected value is printed")
-        self.contains(output, "  actual: false", "the actual value is printed")
-
-    def test_a_bare_fail_still_says_what_was_expected(self) -> None:
-        stream = io.StringIO()
-        driver = driver_for(self, out=stream)
-        driver.step("card toggle")
-        driver.fail("the list is reachable")
-        output = stream.getvalue()
-        self.contains(output, "FAIL the list is reachable", "the claim is named")
-        self.contains(output, "  expected: the claim to hold", "expected is never empty")
-        self.contains(output, "  actual: it did not", "actual is never empty")
-
-    def test_counts_belong_to_the_step_and_the_run(self) -> None:
-        driver = driver_for(self)
-        driver.step("panel")
-        driver.expect("the panel opens", True, True)
-        driver.expect("the panel opens on the list of proxies", True, False)
-        self.same((driver.passed, driver.failed), (1, 1), "the run counts both")
-        self.same((driver.step_pass, driver.step_fail), (1, 1), "the step counts both")
-
-    def test_a_failed_step_times_as_failed(self) -> None:
-        clock = [1000]
-        driver = Driver(
-            env={"PHONE_LIVE_ETA": "0"},
-            root=self.sandbox.root,
-            run_id="20261128T120000Z",
-            artifacts=self.sandbox.artifacts,
-            phone=FakePhone(),
-            serial="SERIAL",
-            out=io.StringIO(),
-            now_ms=lambda: clock[0],
-            sleep=lambda _seconds: None,
-        )
-        driver.open_evidence()
-        driver.step("panel")
-        clock[0] = 3000
-        driver.expect("the panel opens", True, False)
-        clock[0] = 4000
-        driver.flush_step()
-        rows = list(csv.reader(self.text(driver.paths.timings).splitlines()))
-        self.same(
-            rows[1],
-            ["20261128T120000Z", "panel", "3.0", "0", "1", "failed"],
-            "one row per step, with its seconds and verdict",
-        )
-
-    def test_stop_claims_pass_and_fail_with_the_real_step(self) -> None:
-        phone = FakePhone()
-        phone.foreground = True
-        stream = io.StringIO()
-        driver = driver_for(self, phone=phone, out=stream)
-        driver.port_closed = lambda: True  # no curl in a hermetic test
-        driver.step("stop")
-        step_stop(driver)
-        output = stream.getvalue()
-        self.contains(output, "FAIL stop leaves no service", "the broken claim is named")
-        self.contains(output, "  expected: false", "the expected value")
-        self.contains(output, "  actual: true", "the actual value")
-        self.contains(output, "PASS the port is closed after stop", "the other claim passes")
-
-        phone.foreground = False
-        stream = io.StringIO()
-        driver = driver_for(self, phone=phone, out=stream)
-        driver.port_closed = lambda: True
-        driver.step("stop")
-        step_stop(driver)
-        output = stream.getvalue()
-        self.contains(output, "PASS stop leaves no service", "a stopped service passes")
-        self.same("FAIL" in output, False, "a green step has no FAIL")
 
 
 class ClockPhone(FakePhone):
@@ -557,8 +454,8 @@ class SettingsTest(support.Case):
         driver.ssid = "PhoneLink"
         driver.address = "192.168.77.232"
         driver.app_version = "0.17.0"
-        driver.passed = 2
-        driver.failed = 1
+        driver.verdicts.passed = 2
+        driver.verdicts.failed = 1
         driver.finished = True
         driver.write_run_settings()
         values = self.settings(driver)

@@ -1,11 +1,9 @@
-"""The live run: verdicts, evidence, ETA, the phone edge and the cleanup.
+"""The live run: ETA, the phone edge, the run loop and the cleanup.
 
 This is the Python replacement for ``tests/live/proxy-app.sh``. The steps live
-in :mod:`live.steps`; this module is everything around them, and it keeps the
-shell's contract:
+in :mod:`live.steps`, their claims in :mod:`live.verdicts`; this module is
+everything around them, and it keeps the shell's contract:
 
-* every verdict prints ``PASS``/``FAIL`` and appends one row to ``checks.csv``
-  with the file and line that asked;
 * every step appends one row to ``timings.csv`` (or ``timings-partial.csv``), and
   the run appends ``TOTAL`` or ``PARTIAL`` — never rewriting history;
 * a failed tunnel check asks the phone whose fault it was, prints the answer
@@ -16,16 +14,14 @@ shell's contract:
   profile, compares the daily proxy's dump, maps the recording's clock and
   decides the clock, recording and picture claims.
 
-The phone itself is :class:`harness.phone.Phone`; this module makes the claims
-and decides the verdicts. A test can pass its own phone object: the driver only
-calls the methods on it.
+The phone itself is :class:`harness.phone.Phone`; the driver only calls the
+methods on it, so a test can pass its own phone object.
 """
 
 from __future__ import annotations
 
 import base64
 import difflib
-import inspect
 import os
 import re
 import subprocess
@@ -36,12 +32,13 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Sequence, TextIO
+from typing import Sequence, TextIO
 
 from harness import clock, eta, evidence
 from harness.phone import Phone
 
 from .steps import STEPS, Step, preamble
+from .verdicts import Verdicts
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -370,20 +367,19 @@ class Driver:
         self.app_version = ""
         self.stable_before = ""
 
-        self.step_name = ""
         self.step_start = 0
-        self.step_pass = 0
-        self.step_fail = 0
-        self.passed = 0
-        self.failed = 0
+        self.step_start_ns = ""
         self.steps_run = 0
         self.partial = bool(self.only)
         self.finished = False
-        self.last_check = ""
-        self.failure_count = 0
-        self.failure_ns: str = ""
-        self.step_start_ns = ""
-        self.step_failure_rows: list[tuple[int, str]] = []
+        self.verdicts = Verdicts(
+            paths=self.paths,
+            run_id=self.run_id,
+            now_ms=self.now_ms,
+            out=self.out,
+            phone=lambda: self.phone,
+            capture_dir=self.capture_dir,
+        )
 
         self.eta_state = ""
         self.eta_order: list[str] = []
@@ -569,218 +565,36 @@ class Driver:
 
     # -- verdicts ------------------------------------------------------
 
-    def _caller(self):
-        return inspect.currentframe().f_back.f_back
+    @property
+    def passed(self) -> int:
+        return self.verdicts.passed
 
-    def _relative(self, filename: str) -> str:
-        try:
-            return str(Path(filename).resolve().relative_to(self.root.resolve()))
-        except (ValueError, OSError):
-            return filename.lstrip("./")
+    @property
+    def failed(self) -> int:
+        return self.verdicts.failed
 
-    def _checks_row(self, verdict: str, claim: str, frame) -> None:
-        file = self._relative(frame.f_code.co_filename)
-        evidence.append_check(
-            self.paths.checks,
-            run=self.run_id,
-            step=self.step_name,
-            verdict=verdict,
-            file=file,
-            line=frame.f_lineno,
-            function=frame.f_code.co_name,
-            decided_ms=self.now_ms(),
-            claim=claim,
-        )
+    def expect(self, *args, **kwargs) -> bool:
+        return self.verdicts.expect(*args, frame=self.verdicts._caller(), **kwargs)
 
-    def _verdict(
-        self,
-        claim: str,
-        passed: bool,
-        *,
-        note: str = "",
-        expected: str | None = None,
-        actual: str | None = None,
-        frame,
-    ) -> None:
-        printed = claim + (f" {note}" if note and passed else "")
-        if passed:
-            self.passed += 1
-            self.step_pass += 1
-            print(f"PASS {printed}", file=self.out)
-            self._checks_row("pass", printed, frame)
-            self.last_check = f"PASS {printed}"
-            return
-        self.failed += 1
-        self.step_fail += 1
-        print(f"FAIL {claim}", file=self.out)
-        if expected is not None:
-            print(f"  expected: {expected}", file=self.out)
-        if actual is not None:
-            print(f"  actual: {actual}", file=self.out)
-        self._checks_row("fail", claim, frame)
-        self.record_failure()
-        self.failure_context()
-        self.last_check = f"FAIL {claim}"
+    def contains(self, *args, **kwargs) -> bool:
+        return self.verdicts.contains(*args, frame=self.verdicts._caller(), **kwargs)
 
-    def expect(
-        self,
-        claim: str,
-        expected,
-        actual,
-        note: str = "",
-        *,
-        expected_detail: str | None = None,
-        actual_detail: str | None = None,
-    ) -> bool:
-        frame = self._caller()
-        passed = actual == expected
-        self._verdict(
-            claim,
-            passed,
-            note=note,
-            expected=expected_detail
-            if expected_detail is not None
-            else _show(expected),
-            actual=actual_detail if actual_detail is not None else _show(actual),
-            frame=frame,
-        )
-        return passed
+    def prefix(self, *args, **kwargs) -> bool:
+        return self.verdicts.prefix(*args, frame=self.verdicts._caller(), **kwargs)
 
-    def contains(
-        self,
-        claim: str,
-        needle,
-        haystack: str,
-        note: str = "",
-        *,
-        expected_detail: str | None = None,
-    ) -> bool:
-        frame = self._caller()
-        if hasattr(needle, "search"):
-            passed = needle.search(haystack or "") is not None
-            wanted = expected_detail or f"a match for {needle.pattern!r}"
-        else:
-            passed = needle in (haystack or "")
-            wanted = expected_detail or f"{needle!r} in the answer"
-        self._verdict(
-            claim,
-            passed,
-            note=note,
-            expected=wanted,
-            actual=(haystack or "")[-400:],
-            frame=frame,
-        )
-        return passed
+    def pass_(self, *args, **kwargs) -> None:
+        self.verdicts.pass_(*args, frame=self.verdicts._caller(), **kwargs)
 
-    def prefix(
-        self,
-        claim: str,
-        actual: str | None,
-        prefixes: Iterable[str],
-        note: str = "",
-    ) -> bool:
-        frame = self._caller()
-        options = tuple(prefixes)
-        passed = actual is not None and any(
-            actual.startswith(option) for option in options
-        )
-        self._verdict(
-            claim,
-            passed,
-            note=note,
-            expected="one of " + ", ".join(repr(option) for option in options),
-            actual=_show(actual),
-            frame=frame,
-        )
-        return passed
+    def fail(self, *args, **kwargs) -> None:
+        self.verdicts.fail(*args, frame=self.verdicts._caller(), **kwargs)
 
-    def pass_(self, claim: str, note: str = "") -> None:
-        self._verdict(claim, True, note=note, frame=self._caller())
-
-    def fail(
-        self,
-        claim: str,
-        expected: str | None = None,
-        actual: str | None = None,
-    ) -> None:
-        # A failure always says what was wanted and what happened, even when the
-        # caller only knows that a control was not reachable.
-        self._verdict(
-            claim,
-            False,
-            expected=expected if expected is not None else "the claim to hold",
-            actual=actual if actual is not None else "it did not",
-            frame=self._caller(),
-        )
-
-    def regex(self, pattern: str, text: str) -> bool:
-        return re.search(pattern, text or "", re.MULTILINE) is not None
-
-    # -- a failure's place in the recording ----------------------------
-
-    def record_failure(self) -> None:
-        phone = self.phone
-        if phone is None or not getattr(phone, "screenstream_recording", False):
-            return
-        if not self.step_name:
-            return
-        ns = phone.device_ns()
-        if ns is None:
-            return
-        self.failure_ns = str(ns)
-        self.failure_count += 1
-        self.step_failure_rows.append((self.failure_count, str(ns)))
-
-    def failure_context(self) -> None:
-        phone = self.phone
-        if phone is None or not getattr(phone, "capture_dumps", False):
-            return
-        if self.failure_ns:
-            clock = format(int(self.failure_ns) / 1e9, ".2f")
-        else:
-            clock = phone.shell("cut", "-d' '", "-f1", "/proc/uptime")
-        actions = "|".join(
-            phone.shell("tail", "-n", "3", f"{self.capture_dir}/actions.csv")
-            .replace("\r", "")
-            .splitlines()
-        )
-        captures = "|".join(
-            phone.shell("tail", "-n", "2", f"{self.capture_dir}/ui-index.csv")
-            .replace("\r", "")
-            .splitlines()
-        )
-        events = "|".join(
-            phone.shell("tail", "-n", "2", f"{self.capture_dir}/events.csv")
-            .replace("\r", "")
-            .splitlines()
-        )
-        if self.last_check:
-            print(f"  previous check: {self.last_check}", file=self.out)
-        if clock:
-            try:
-                nanos = int(float(clock) * 1_000_000_000)
-            except ValueError:
-                nanos = 0
-            print(
-                f"  phone clock: {clock} s since boot (device_ns ~{nanos})",
-                file=self.out,
-            )
-        if actions:
-            print(f"  last actions:  {actions}", file=self.out)
-        if captures:
-            print(f"  last captures: {captures}", file=self.out)
-        if events:
-            print(f"  last events:   {events}", file=self.out)
+    def regex(self, *args, **kwargs) -> bool:
+        return self.verdicts.regex(*args, **kwargs)
 
     # -- step timing and settings -------------------------------------
 
     def timing_row(
-        self,
-        step: str,
-        seconds: str,
-        passed: int,
-        failed: int,
-        status: str,
+        self, step: str, seconds: str, passed: int, failed: int, status: str,
     ) -> None:
         evidence.append_timing(
             self.paths.timings, self.run_id, step, seconds, passed, failed, status
@@ -788,7 +602,7 @@ class Driver:
 
     def step(self, name: str) -> None:
         self.flush_step()
-        self.step_name = name
+        self.verdicts.step_name = name
         self.step_start = self.now_ms()
         self.step_start_ns = ""
         if self.phone is not None and getattr(
@@ -801,35 +615,20 @@ class Driver:
         self.eta_mark(name, self.step_start)
 
     def flush_step(self) -> None:
-        if not self.step_name:
+        if not self.verdicts.step_name:
             return
         seconds = format((self.now_ms() - self.step_start) / 1000.0, ".1f")
         self.timing_row(
-            self.step_name,
+            self.verdicts.step_name,
             seconds,
-            self.step_pass,
-            self.step_fail,
-            "ok" if self.step_fail == 0 else "failed",
+            self.verdicts.step_pass,
+            self.verdicts.step_fail,
+            "ok" if self.verdicts.step_fail == 0 else "failed",
         )
-        if self.step_failure_rows:
-            end_ns = "0"
-            if self.phone is not None:
-                ns = self.phone.device_ns()
-                if ns is not None:
-                    end_ns = str(ns)
-            for check, fail_ns in self.step_failure_rows:
-                evidence.append_failure(
-                    self.paths.failures,
-                    check,
-                    self.step_name,
-                    int(self.step_start_ns or 0),
-                    int(fail_ns),
-                    int(end_ns),
-                )
-            self.step_failure_rows = []
-        self.step_name = ""
-        self.step_pass = 0
-        self.step_fail = 0
+        self.verdicts.flush_failures(self.step_start_ns)
+        self.verdicts.step_name = ""
+        self.verdicts.step_pass = 0
+        self.verdicts.step_fail = 0
 
     def write_run_settings(self) -> None:
         if not self.evidence_open:
@@ -1870,14 +1669,6 @@ def _base64_text(field: str) -> str:
 
 def _quote(value: str) -> str:
     return str(value).replace('"', '""')
-
-
-def _show(value) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if value is None:
-        return "nothing"
-    return str(value)
 
 
 def _signal_exit(signum, frame) -> None:
