@@ -206,6 +206,9 @@ n,device_ns,wall_ms,trigger
 3,25000000000,1794795282752,change
 EOF
 cat >"$SIDE/screen.frames.csv" <<'EOF'
+# screenstream frame timeline
+# recording_from_ns=11800000000
+# timescale=90000
 number,pts_ms,device_ns
 1,11000,12000000000
 2,12900,13200000000

@@ -14,6 +14,9 @@ from harness import phone as phone_module
 APK = b"screenstream 0.4.0\n"
 
 SIDECAR = (
+    "# screenstream frame timeline\n"
+    "# recording_from_ns=1000000000\n"
+    "# timescale=90000\n"
     "number,pts_ms,device_ns\n"
     "0,0,1000000000\n"
     "1,33,1033000000\n"
@@ -422,6 +425,15 @@ class ScreenStreamTest(support.Case):
         )
         phone = self.make_phone()
         (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
+        (self.sandbox.artifacts / "screen.frames.csv").write_text(
+            "# screenstream frame timeline\n"
+            "# recording_from_ns=1700000000000000\n"
+            "# timescale=90000\n"
+            "number,pts_ms,device_ns\n"
+            "0,0,1700000000000000\n"
+            "1,33,1700000033000000\n",
+            encoding="utf-8",
+        )
         self.true(
             phone.start_capture(io.StringIO()),
             "a multi-line streaming status starts the capture",
@@ -474,6 +486,54 @@ class ScreenStreamTest(support.Case):
             [(0, 0, 1_000_000_000), (1, 33, 1_033_000_000)],
             "the rows are parsed and kept",
         )
+
+    def test_a_sidecar_whose_rows_are_not_on_the_run_clock_fails(self) -> None:
+        self.answer(
+            handlers=[
+                {
+                    "match": "--method recording",
+                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+                    "recording_from_ns=1000000000}]\n",
+                },
+            ]
+        )
+        phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.frames.csv").write_text(
+            "# screenstream frame timeline\n"
+            "# recording_from_ns=999\n"
+            "# timescale=90000\n"
+            "number,pts_ms,device_ns\n"
+            "0,0,999000000\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(phone_module.ScreenStreamError) as caught:
+            phone.screenstream_finalise()
+        self.contains(str(caught.exception), "recording_from_ns=999",
+                      "names the sidecar's base")
+        self.contains(str(caught.exception), "1000000000",
+                      "and the recording reply's base")
+
+    def test_a_comment_after_the_rows_is_not_a_frame(self) -> None:
+        self.answer(
+            handlers=[
+                {
+                    "match": "--method recording",
+                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+                    "recording_from_ns=1000000000}]\n",
+                },
+            ]
+        )
+        phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.frames.csv").write_text(
+            "# screenstream frame timeline\n"
+            "number,pts_ms,device_ns\n"
+            "0,0,1000000000\n"
+            "# a trailing note\n",
+            encoding="utf-8",
+        )
+        phone.screenstream_finalise()
+        self.same(phone.screenstream_frames, [(0, 0, 1_000_000_000)],
+                  "comments carry no rows")
 
     def test_a_missing_sidecar_fails_the_finalise(self) -> None:
         self.answer(

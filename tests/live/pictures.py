@@ -143,19 +143,25 @@ def read_sidecar(run: Path) -> list[tuple[int, int, int]] | None:
     try:
         with path.open(newline="", encoding="utf-8") as handle:
             reader = csv.reader(handle)
-            header = next(reader)
-            if [field.strip() for field in header] != [
-                "number",
-                "pts_ms",
-                "device_ns",
-            ]:
-                raise ValueError(
-                    "header is " + ",".join(header) + ", wanted "
-                    "number,pts_ms,device_ns"
-                )
             rows = []
+            header_seen = False
             for row in reader:
-                if not row or not row[0].strip():
+                if not row or not any(field.strip() for field in row):
+                    continue
+                if row[0].strip().startswith("#"):
+                    # 0.4.0 puts three comments before the column line.
+                    continue
+                if not header_seen:
+                    if [field.strip() for field in row] != [
+                        "number",
+                        "pts_ms",
+                        "device_ns",
+                    ]:
+                        raise ValueError(
+                            "header is " + ",".join(row) + ", wanted "
+                            "number,pts_ms,device_ns"
+                        )
+                    header_seen = True
                     continue
                 if len(row) != 3:
                     raise ValueError(
@@ -163,7 +169,9 @@ def read_sidecar(run: Path) -> list[tuple[int, int, int]] | None:
                         + ",".join(row)
                     )
                 rows.append((int(row[0]), int(row[1]), int(row[2])))
-    except (OSError, StopIteration, ValueError) as error:
+            if not header_seen:
+                raise ValueError("no number,pts_ms,device_ns line")
+    except (OSError, ValueError) as error:
         raise SystemExit(f"cannot read the frame sidecar: {error}")
     if not rows:
         raise SystemExit("the frame sidecar has no frames")
