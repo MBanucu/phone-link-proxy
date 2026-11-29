@@ -1393,7 +1393,7 @@ class Phone:
 def _bundle_field(output: str, key: str) -> str:
     """One ``key=value`` field of a ``content call`` Bundle, or ``""``."""
     match = re.search(
-        rf"(?<![\w.]){re.escape(key)}=([^,\]\}}]*)", output or ""
+        rf"(?<![\w.]){re.escape(key)}=([^,\]\}}\r\n]*)", output or ""
     )
     return match.group(1).strip() if match is not None else ""
 

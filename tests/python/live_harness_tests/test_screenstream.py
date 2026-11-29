@@ -184,8 +184,8 @@ class ScreenStreamTest(support.Case):
             handlers=[
                 {
                     "match": "--method status",
-                    "out": "Result: Bundle[{state=idle, "
-                    "error=no projection}]\n",
+                    "out": "Result: Bundle[{code=0, data=state=idle\n"
+                    "error=no projection\nframes=0\n}]\n",
                 }
             ]
         )
@@ -357,6 +357,50 @@ class ScreenStreamTest(support.Case):
             "appops set --uid io.github.mbanucu.screenstream.app "
             "PROJECT_MEDIA default",
             "the app-op still goes back",
+        )
+
+    def test_real_multiline_status_and_recording_are_read(self) -> None:
+        self.sandbox.install_ffmpeg([], duration=10.0)
+        self.answer(
+            handlers=[
+                {
+                    "match": "--method status",
+                    "out": "Result: Bundle[{code=0, data=state=streaming\n"
+                    "port=38477\nwidth=720\nheight=1600\nframes=27\n"
+                    "grant_route=appop\n}]\n",
+                },
+                {
+                    "match": "--method recording",
+                    "out": "Result: Bundle[{code=0, data=recording_file="
+                    "/sdcard/stream.mp4\n"
+                    "recording_from_ns=1700000000000000\n"
+                    "recording_to_ns=1700000010000000\nframes=27\n}]\n",
+                },
+                {
+                    "match": "--method record",
+                    "out": "Result: Bundle[{code=0, data=state=recording\n"
+                    "port=38477\nframes=0\n}]\n",
+                },
+            ]
+        )
+        phone = self.make_phone()
+        phone.remux_enabled = False
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
+        self.true(
+            phone.start_capture(io.StringIO()),
+            "a multi-line streaming status starts the capture",
+        )
+        self.true(phone.screenstream_recording, "it is recording")
+        phone.screenstream_finalise()
+        self.same(
+            phone.screenstream_remote,
+            "/sdcard/stream.mp4",
+            "the recording path stops at the newline",
+        )
+        self.same(
+            phone.screenstream_from_ns,
+            1_700_000_000_000_000,
+            "and so does the base",
         )
 
     def test_stop_without_a_start_touches_nothing(self) -> None:
