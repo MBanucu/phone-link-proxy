@@ -442,9 +442,11 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   `am instrument`, so a claim about the page is a claim about the view tree.
 - `capture/` — the service the harness reads the screen from, and its raw
   `events.csv` record of the accessibility events behind those captures.
-- `tests/live/harness/clock.py`, `frames.sh`, `pictures.py` — after a run: read
-  the recording's length and first box for its clock, pull stills, and pick the
-  frames that explain a failure from the recording's frame sidecar.
+- `tests/live/harness/clock.py`, `frames.sh`, `pictures.py`,
+  `pictures_plan.py` — after a run: read the recording's length and first box
+  for its clock, pull stills, and pick the frames that explain a failure from
+  the recording's frame sidecar. `pictures_plan.py` is the stdlib-only planner
+  over the run folder; `pictures.py` is the ffmpeg edge and the CLI.
 - `tests/live/harness/eta.py`, `results.py` — during and after: remaining-time
   estimate from `timings.csv`, and the queryable copy of past runs.
 
