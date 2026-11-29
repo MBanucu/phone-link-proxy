@@ -350,7 +350,14 @@ first and takes the app's saved proxies with it.
   the first action after it, the first capture before it and the first after
   it, and the decision instant itself — at most seven, whatever the step did,
   so one failure does not decode the whole recording. The numbers in the names
-  are the action's or capture's place in the step. `pictures.py` runs only for
+  are the action's or capture's place in the step. The frames come from the
+  recording's frame sidecar (`screen.frames.csv`, the recording's basename with
+  `.frames.csv`): each instant is the row nearest it, so a frame is the exact
+  one the phone wrote down rather than a search near a predicted second. A
+  recording whose sidecar did not pull or cannot be read fails the run — there
+  is no silent fallback for an exact frame. A run recorded by an older app has
+  no sidecar, and `pictures.py` then maps the instant through `clock.txt` and
+  searches the video as it used to. `pictures.py` runs only for
   a run with a failed check; its check says how many frames and how many
   seconds it took, and a run whose pictures take longer than
   `PHONE_LIVE_PICTURES_BUDGET` seconds (default 90) fails that budget check.
@@ -367,13 +374,13 @@ first and takes the app's saved proxies with it.
   this run cost" a question with an answer. `PHONE_LIVE_CAPTURE=0` turns the
   recording and the snapshots off for a quick run.
 
-  The recorder is the released screenstream 0.3.0; there is no other recorder
+  The recorder is the released screenstream 0.4.0; there is no other recorder
   and no switch to opt out. The APK is `PHONE_SCREENSTREAM_APK` (default
-  `build/screenstream-0.3.0.apk`) and it is pinned by sha256
-  `ec36ea8cb2d90b1796990564b8cdffa7311932b81d97a7e98405c545fd012d01`
+  `build/screenstream-0.4.0.apk`) and it is pinned by sha256
+  `525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c`
   (`PHONE_SCREENSTREAM_SHA256` overrides the pin only deliberately). A missing
   file, a different hash or an install whose `versionName` is not
-  `PHONE_SCREENSTREAM_VERSION` (0.3.0) fails the run with `ScreenStreamError`
+  `PHONE_SCREENSTREAM_VERSION` (0.4.0) fails the run with `ScreenStreamError`
   before anything is recorded. The run installs with
   `adb install -r`, grants `PROJECT_MEDIA` with `appops set --uid` immediately
   before the start, starts the activity with
@@ -382,7 +389,8 @@ first and takes the app's saved proxies with it.
   polls `content call --uri content://io.github.mbanucu.screenstream.control
   --method status` for `state=streaming` for 20 s before it fails with the
   provider's own reason. It records with `--method record`, and on stop asks
-  `--method recording` for the file, pulls it to `screen.mp4`, calls
+  `--method recording` for the file, pulls it to `screen.mp4`, pulls the
+  sidecar beside it to `screen.frames.csv`, calls
   `--method stop` and puts both app-op modes back to `default`. A pre-existing
   install is left in place; an install this run made is removed unless
   `PHONE_SCREENSTREAM_KEEP=1`. Its final reply carries
@@ -390,8 +398,9 @@ first and takes the app's saved proxies with it.
   `offset_s -recording_from_ns/1e9`, `drift 1.000000000` and
   `drift_ppm 0.0`. Every `device_ns` in `ui-index.csv`, `actions.csv` and
   `input.csv` maps onto a frame by subtracting that base; no flash markers are
-  painted. A missing or zero base, a pulled recording with no frames, or an
-  action instant outside the file's span fails the clock. The capture APK
+  painted. A missing or zero base, a pulled recording with no frames, a missing
+  or unreadable sidecar, or an action instant outside the file's span fails the
+  run. The capture APK
   still supplies the `ui-*.xml` dumps and the input broadcasts.
 
   The steps wait on the phone, not on the clock. The service answers a `WAIT`
@@ -459,11 +468,14 @@ first and takes the app's saved proxies with it.
   recording's first frame belongs to, so `clock.txt` is
   `video_seconds = (device_ns - recording_from_ns) / 1e9` with no fit. Every
   `device_ns` the capture app wrote maps onto a frame by subtracting that base.
-  The 0.3.0 pin writes a conventional MP4, not a fragmented one, so the run
-  does not claim fast start; it checks that ffprobe can read the pulled file's
-  duration (`the recording is a complete MP4`) and that the clock base places
-  the UI instants inside it. A missing or zero base, a file with no frames, or
-  an action instant outside its span fails the clock.
+  The 0.4.0 pin writes a fragmented MP4, so the run claims
+  `the recording plays from its first byte`: ffprobe reads the pulled file's
+  duration, and the first top-level box after `ftyp` is `moov`, the index before
+  the media data. The frame sidecar is pulled with it and maps each instant to
+  its exact frame; a missing or unreadable sidecar fails the run. The clock base
+  still has to place the UI instants inside the recording. A missing or zero
+  base, a file with no frames, or an action instant outside its span fails the
+  clock.
 
   The XML comes from `capture/` — a second, test-only APK with an
   `AccessibilityService` that writes the screen on demand and once per changed

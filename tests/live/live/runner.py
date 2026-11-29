@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Sequence, TextIO
 
-from harness import eta, evidence
+from harness import clock, eta, evidence
 from harness.phone import Phone
 
 from .steps import STEPS, Step, preamble
@@ -1717,18 +1717,26 @@ class Driver:
                 actual=getattr(phone, "clock_error", "")
                 or "screenstream's final reply gave no clock",
             )
-        # The 0.3.0 pin writes a plain MP4, not a fragmented one, so there is no
-        # fast-start claim to make. The recording is useful once ffprobe can
-        # read its length and the clock above has placed it in the run.
+        # The 0.4.0 pin writes a fragmented MP4: `ftyp` is followed by `moov`,
+        # so a player can decode from byte 0. The claim needs both halves — the
+        # file ffprobe can read, and the index before the media data.
         seconds = getattr(phone, "recording_seconds", None)
         if seconds is not None:
+            recording = self.paths.artifacts / "screen.mp4"
+            first_box = clock.first_box_after_ftyp(recording)
+            plays = seconds > 0 and first_box == "moov"
             self.expect(
-                "the recording is a complete MP4",
+                "the recording plays from its first byte",
                 True,
-                seconds > 0,
-                note=f"({seconds:.3f} s)" if seconds > 0 else "",
-                expected_detail="a readable duration from ffprobe",
-                actual_detail=f"{seconds:.3f} s",
+                plays,
+                note=f"({seconds:.3f} s)" if plays else "",
+                expected_detail=(
+                    "ffprobe's duration and moov before the media data"
+                ),
+                actual_detail=(
+                    f"{seconds:.3f} s, first box after ftyp is "
+                    f"{first_box or 'none'}"
+                ),
             )
         # A failed check brings the frames that explain it.
         if (

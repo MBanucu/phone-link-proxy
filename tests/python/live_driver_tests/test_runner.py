@@ -30,6 +30,12 @@ def driver_for(
     out: io.StringIO | None = None,
 ) -> Driver:
     root = case.sandbox.root
+    # The pulled recording: ftyp then moov, a fragmented MP4 from the 0.4.0
+    # pin, so the recording's own claim has something honest to read.
+    (case.sandbox.artifacts / "screen.mp4").write_bytes(
+        b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"
+        b"\x00\x00\x00\x10moov" + b"\x00" * 8
+    )
     environment = {
         "PATH": case.sandbox.env["PATH"],
         "PHONE_LIVE_ETA": "0",
@@ -771,8 +777,8 @@ class CleanupTest(support.Case):
         )
         self.contains(
             output,
-            "PASS the recording is a complete MP4 (10.000 s)",
-            "the readable recording is a claim",
+            "PASS the recording plays from its first byte (10.000 s)",
+            "the fast-start recording is a claim",
         )
         self.contains(output, "4 passed, 0 failed", "the cleanup claims are the run's")
         timings = list(csv.reader(self.text(driver.paths.timings).splitlines()))

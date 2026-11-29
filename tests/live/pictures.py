@@ -29,6 +29,15 @@ actions still names the one before the check `action-12-before`. That is the
 bound — at most seven frames per failed check, however long the step ran, so one
 failure does not decode the whole recording again.
 
+The recording ships a frame sidecar, `screen.frames.csv`
+(`number,pts_ms,device_ns`, one row per frame). When it is there, every instant
+is mapped through it: `nearest_frame(rows, device_ns)` gives the frame's
+`pts_ms`, and one `ffmpeg -ss <pts_ms/1000> -frames:v 1` extraction takes
+exactly that frame — no `between()` sweep and no search for an instant near a
+predicted second. A run recorded by an older app has no sidecar; then the
+instants are mapped through `clock.txt` and extracted with the old windowed
+pass, and a still screen still falls back to one seek per frame.
+
 A frame "before" an action is a fraction of a second earlier, and one "after" a
 capture a fraction later, because the instant an action is stamped is when the
 phone took it and a capture is stamped when the screen had already changed.
@@ -121,16 +130,99 @@ def read_captures(run: Path) -> list[int]:
     return stamps
 
 
-def plan(run: Path, before: float, after: float, duration: float | None):
+def read_sidecar(run: Path) -> list[tuple[int, int, int]] | None:
+    """screen.frames.csv: number, pts_ms, device_ns — one row per frame.
+
+    ``None`` means the run has no sidecar (an older app); anything else that
+    cannot be read is a failure, because the sidecar is what makes a frame
+    exact.
+    """
+    path = run / "screen.frames.csv"
+    if not path.exists():
+        return None
+    try:
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.reader(handle)
+            header = next(reader)
+            if [field.strip() for field in header] != [
+                "number",
+                "pts_ms",
+                "device_ns",
+            ]:
+                raise ValueError(
+                    "header is " + ",".join(header) + ", wanted "
+                    "number,pts_ms,device_ns"
+                )
+            rows = []
+            for row in reader:
+                if not row or not row[0].strip():
+                    continue
+                if len(row) != 3:
+                    raise ValueError(
+                        f"row has {len(row)} fields, wanted 3: "
+                        + ",".join(row)
+                    )
+                rows.append((int(row[0]), int(row[1]), int(row[2])))
+    except (OSError, StopIteration, ValueError) as error:
+        raise SystemExit(f"cannot read the frame sidecar: {error}")
+    if not rows:
+        raise SystemExit("the frame sidecar has no frames")
+    return rows
+
+
+def nearest_frame(rows: list[tuple[int, int, int]], device_ns: int) -> int:
+    """The pts_ms of the row whose device_ns is nearest, clamped at the ends.
+
+    An instant past the last row takes the last frame, and one before the first
+    takes the first; a tie takes the earlier row.
+    """
+    if not rows:
+        raise ValueError("no frames")
+    return min(rows, key=lambda row: abs(row[2] - device_ns))[1]
+
+
+def plan(
+    run: Path,
+    before: float,
+    after: float,
+    duration: float | None,
+    rows: list[tuple[int, int, int]] | None = None,
+):
     """Every frame, flattened, in the order the run would take them."""
-    for check, frames in by_failure(run, before, after, duration):
+    for check, frames in by_failure(run, before, after, duration, rows):
         for name, seconds in frames:
             yield name, seconds
 
 
-def by_failure(run: Path, before: float, after: float, duration: float | None):
+def by_failure(
+    run: Path,
+    before: float,
+    after: float,
+    duration: float | None,
+    rows: list[tuple[int, int, int]] | None = None,
+):
     """Per failed check: the frames that explain it, named after what they show."""
     clock = read_clock(run)
+    # With a sidecar an instant is a device_ns, and the row nearest it names
+    # the frame. Without one it is the old clock mapping and a video second.
+    before_ns = int(round(before * 1e9))
+    after_ns = int(round(after * 1e9))
+
+    def at(stamp: int) -> float:
+        if rows is not None:
+            return nearest_frame(rows, stamp) / 1000
+        return video_seconds(clock, stamp)
+
+    def earlier(stamp: int) -> float:
+        if rows is not None:
+            return nearest_frame(rows, stamp - before_ns) / 1000
+        return video_seconds(clock, stamp) - before
+
+    def later(stamp: int) -> float:
+        if rows is not None:
+            return nearest_frame(rows, stamp + after_ns) / 1000
+        return video_seconds(clock, stamp) + after
+
     events = [("action", stamp) for stamp in read_events(run, "actions.csv")]
     # Typing goes through `input` and is in a file of its own; it is an action
     # the harness took, so it gets a frame too.
@@ -158,9 +250,9 @@ def by_failure(run: Path, before: float, after: float, duration: float | None):
             counters[kind] = counters.get(kind, 0) + 1
             name = f"{kind}-{counters[kind]}-before"
             if stamp <= decided:
-                last_action = (name, video_seconds(clock, stamp) - before)
+                last_action = (name, earlier(stamp))
             elif next_action is None:
-                next_action = (name, video_seconds(clock, stamp) - before)
+                next_action = (name, earlier(stamp))
 
         screen_before = None
         screen_after = None
@@ -171,16 +263,16 @@ def by_failure(run: Path, before: float, after: float, duration: float | None):
             capture += 1
             name = f"capture-{capture}-after"
             if stamp < decided and screen_before is None:
-                screen_before = (name, video_seconds(clock, stamp) + after)
+                screen_before = (name, later(stamp))
             elif stamp > decided and screen_after is None:
-                screen_after = (name, video_seconds(clock, stamp) + after)
+                screen_after = (name, later(stamp))
 
-        offsets: list[tuple[str, float]] = [("step-start", video_seconds(clock, start))]
+        offsets: list[tuple[str, float]] = [("step-start", at(start))]
         for item in (last_action, next_action, screen_before, screen_after):
             if item is not None:
                 offsets.append(item)
-        offsets.append(("check", video_seconds(clock, decided)))
-        offsets.append(("step-end", video_seconds(clock, end)))
+        offsets.append(("check", at(decided)))
+        offsets.append(("step-end", at(end)))
         frames = []
         for name, seconds in offsets:
             # A frame is never asked for before the recording begins, nor at or
@@ -300,6 +392,40 @@ def extract(
     return ordered
 
 
+def extract_exact(
+    ffmpeg: str, recording: Path, run: Path, frames: list[tuple[str, float]]
+) -> list[tuple[str, float]]:
+    """Write one planned frame at a time, from the sidecar's own pts.
+
+    The sidecar already says which frame each instant is, so there is nothing
+    to search: one seek and one frame per name.
+    """
+    for name, seconds in frames:
+        frame = run / name
+        result = subprocess.run(
+            [
+                ffmpeg,
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-y",
+                "-ss",
+                f"{seconds:.3f}",
+                "-i",
+                str(recording),
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                str(frame),
+            ],
+            check=False,
+        )
+        if result.returncode != 0 or not frame.exists():
+            raise RuntimeError(f"no frame at {seconds:.3f}s ({name})")
+    return frames
+
+
 def find_tool(name: str, override: str) -> str | None:
     if override:
         return override
@@ -378,13 +504,14 @@ def main(argv: list[str]) -> int:
         return 0
 
     recording = run / "screen.mp4"
+    rows = read_sidecar(run)
     duration = args.duration
     if not args.plan and recording.exists() and duration is None:
         ffprobe = find_tool("ffprobe", os.environ.get("PHONE_LIVE_FFPROBE", ""))
         if ffprobe:
             duration = probe_duration(ffprobe, recording)
 
-    frames = list(plan(run, args.before, args.after, duration))
+    frames = list(plan(run, args.before, args.after, duration, rows))
     if args.plan:
         for name, seconds in frames:
             print(f"{name},{seconds:.3f}")
@@ -397,9 +524,12 @@ def main(argv: list[str]) -> int:
     if not ffmpeg:
         print("no ffmpeg: install it or set PHONE_LIVE_FFMPEG", file=sys.stderr)
         return 1
-    for check, frames in by_failure(run, args.before, args.after, duration):
+    for check, frames in by_failure(run, args.before, args.after, duration, rows):
         try:
-            written = extract(ffmpeg, recording, run, frames)
+            if rows is not None:
+                written = extract_exact(ffmpeg, recording, run, frames)
+            else:
+                written = extract(ffmpeg, recording, run, frames)
         except RuntimeError as error:
             print(str(error), file=sys.stderr)
             return 1
