@@ -261,6 +261,83 @@ class RunLoopTest(support.Case):
         )
 
 
+class RestartPhone(FakePhone):
+    """A service that is up or down, and answers its dump accordingly."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.running = True
+
+    def shell(self, *args) -> str:
+        key = " ".join(str(argument) for argument in args)
+        self.calls.append(key)
+        if key.startswith("am start-foreground-service"):
+            # The stop and the start are the service's own state, so the next
+            # dump reports what the command asked for.
+            self.running = "action.START" in key
+        elif key.startswith("dumpsys activity service"):
+            return "" if self.running else (
+                "No services match: " + self.service + "\nUse -h for help.\n"
+            )
+        return ""
+
+
+class StartAppTest(support.Case):
+    def test_start_app_settles_the_stop_before_it_starts(self) -> None:
+        # The tile step's start_app follows a click that left a proxy running.
+        # `am` does not wait for the stopped service to go away, and a start
+        # issued in between is lost with it (run 20261129T115815Z).
+        phone = RestartPhone()
+        self.true(phone.running, "the previous click left the service up")
+        driver = driver_for(self, phone=phone)
+        driver.start_app("--es", "ssid", "PhoneLink")
+        calls = phone.calls
+        self.contains(calls[0], "action.STOP", "the replace stops first")
+        self.true(
+            calls[1].startswith("dumpsys activity service"),
+            "and waits until its dump says it is gone: %s" % calls[1],
+        )
+        self.contains(calls[2], "action.START", "only then does it start")
+        self.contains(calls[2], "--es ssid PhoneLink", "with the step's extras")
+        self.true(
+            calls[3].startswith("dumpsys activity service"),
+            "and waits until the service answers: %s" % calls[3],
+        )
+        self.true(phone.running, "the service is up when start_app returns")
+
+    def test_start_app_returns_when_the_start_does_not_take(self) -> None:
+        class DeadPhone(RestartPhone):
+            def shell(self, *args) -> str:
+                key = " ".join(str(argument) for argument in args)
+                self.calls.append(key)
+                if key.startswith("am start-foreground-service"):
+                    self.running = False
+                elif key.startswith("dumpsys activity service"):
+                    return "No services match: " + self.service + "\n"
+                return ""
+
+        phone = DeadPhone()
+        driver = driver_for(self, phone=phone)
+        with mock.patch("live.runner.time.monotonic", side_effect=_clock()):
+            driver.start_app()
+        self.false(phone.running, "a start that never takes is not a hang")
+        self.true(
+            any("action.START" in call for call in phone.calls),
+            "the start was still issued",
+        )
+
+
+def _clock():
+    """A monotonic clock that jumps a second on every reading."""
+    now = [0.0]
+
+    def reading() -> float:
+        now[0] += 1.0
+        return now[0]
+
+    return reading
+
+
 class HeaderWarningPhone(FakePhone):
     """A phone whose app dialog and system-window look the tests can script."""
 
