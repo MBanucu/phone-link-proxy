@@ -11,14 +11,16 @@ import ast
 import contextlib
 import io
 import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from ..live_harness_tests import support
 from live import __main__ as entry
-from live import steps
-from live.runner import (
+from live import plan, steps
+from live.plan import (
     SelectionError,
     eta_order,
     unmet_preconditions,
@@ -282,6 +284,62 @@ class PreconditionTest(support.Case):
         )
         self.contains(output, "auto start", "the precondition is priced")
         self.contains(output, "header warning", "and so is the step asked for")
+
+
+class PlanIsPhoneFreeTest(support.Case):
+    def test_plan_imports_neither_the_phone_nor_the_driver(self) -> None:
+        source = Path(plan.__file__).resolve()
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module)
+        self.same(
+            sorted(
+                name
+                for name in imported
+                if "phone" in name.split(".") or "runner" in name.split(".")
+            ),
+            [],
+            "plan.py imports neither harness.phone nor the driver",
+        )
+
+    def test_the_plan_constructs_with_the_phone_poisoned(self) -> None:
+        # An import of harness.phone under this poison raises, so a clean exit
+        # proves the selection and the plan never needed the phone edge; the
+        # live.runner check proves the driver was not imported either.
+        script = (
+            "import sys\n"
+            "sys.modules['harness.phone'] = None\n"
+            "import tempfile\n"
+            "from pathlib import Path\n"
+            "import live.plan as plan\n"
+            "assert 'live.runner' not in sys.modules\n"
+            "assert sys.modules.get('harness.phone') is None\n"
+            "assert [item.name for item in plan.wanted_steps('stop')] == "
+            "['unlock', 'install', 'stop']\n"
+            "root = Path(tempfile.mkdtemp())\n"
+            "(root / 'result-live').mkdir()\n"
+            "(root / 'result-live' / 'timings.csv').write_text("
+            "'run,step,seconds,passed,failed,status\\n', encoding='utf-8')\n"
+            "paths = plan.Paths.from_env({}, root, 'r1', 'stop')\n"
+            "order, estimate, printed = plan.build_plan(paths, 'stop', {})\n"
+            "assert order == ['unlock', 'install', 'preamble', 'stop']\n"
+            "assert printed.text\n"
+            "print('ok')\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=support.LIVE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.same(done.returncode, 0, done.stderr)
+        self.same(done.stdout.strip(), "ok", "the phone-free plan ran")
 
 
 class PhoneFreeModeTest(support.Case):
