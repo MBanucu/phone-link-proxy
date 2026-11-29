@@ -352,6 +352,9 @@ class Driver:
             self.env.get("PHONE_LIVE_PICTURES")
             or self.root / "tests" / "live" / "pictures.py"
         )
+        self.pictures_budget = float(
+            self.env.get("PHONE_LIVE_PICTURES_BUDGET", "90") or 90
+        )
         self.keep_app = bool(self.env.get("KEEP_APP"))
         self.eta_on = self.env.get("PHONE_LIVE_ETA", "1") == "1"
         self.eta_every = float(self.env.get("PHONE_LIVE_ETA_EVERY", "15") or 15)
@@ -1778,6 +1781,7 @@ class Driver:
 
     def _pictures(self) -> None:
         log = self.paths.artifacts / "pictures.log"
+        started = time.monotonic()
         try:
             done = subprocess.run(
                 [sys.executable, str(self.pictures), str(self.paths.artifacts)],
@@ -1796,6 +1800,7 @@ class Driver:
                 actual=str(error),
             )
             return
+        elapsed = time.monotonic() - started
         log.write_text(done.stderr, encoding="utf-8")
         if done.returncode == 0:
             frames = len([line for line in done.stdout.splitlines() if line])
@@ -1803,7 +1808,7 @@ class Driver:
                 "the failed checks bring their own pictures",
                 True,
                 True,
-                note=f"({frames} frames)",
+                note=f"({frames} frames, {elapsed:.2f} s)",
             )
         else:
             tail = done.stderr.splitlines()[-1] if done.stderr.splitlines() else ""
@@ -1812,6 +1817,15 @@ class Driver:
                 expected="pictures.py to plan the failed checks' frames",
                 actual=tail or "pictures.py failed without a message",
             )
+        budget = self.pictures_budget
+        self.expect(
+            "the pictures fit the post-processing budget",
+            True,
+            elapsed <= budget,
+            note=f"({elapsed:.2f} s of {budget:g} s)",
+            expected_detail=f"at most {budget:g} s in pictures.py",
+            actual_detail=f"{elapsed:.2f} s in pictures.py",
+        )
 
     def abort(self, status: int = 1) -> None:
         raise SystemExit(status)

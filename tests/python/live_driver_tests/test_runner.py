@@ -835,5 +835,70 @@ class CleanupTest(support.Case):
         )
 
 
+class PicturesBudgetTest(support.Case):
+    def pictures_driver(
+        self, body: str, budget: str, stream: io.StringIO
+    ) -> Driver:
+        script = self.sandbox.install_script("pictures.py", body)
+        return driver_for(
+            self,
+            out=stream,
+            env={
+                "PHONE_LIVE_PICTURES": str(script),
+                "PHONE_LIVE_PICTURES_BUDGET": budget,
+            },
+        )
+
+    def test_under_the_budget_passes_with_the_cost_and_the_budget(self) -> None:
+        stream = io.StringIO()
+        driver = self.pictures_driver(
+            "#!/usr/bin/env python3\nprint('frame-1-check.png')\n",
+            "90",
+            stream,
+        )
+        driver._pictures()
+        output = stream.getvalue()
+        self.same(driver.failed, 0, "nothing failed")
+        self.matches(
+            output,
+            r"PASS the failed checks bring their own pictures "
+            r"\(1 frames, [0-9.]+ s\)",
+            "the pictures check says how many and how long",
+        )
+        self.matches(
+            output,
+            r"PASS the pictures fit the post-processing budget "
+            r"\([0-9.]+ s of 90 s\)",
+            "the budget check says the cost and the budget",
+        )
+
+    def test_over_the_budget_fails_with_the_seconds(self) -> None:
+        stream = io.StringIO()
+        driver = self.pictures_driver(
+            "#!/usr/bin/env python3\nimport time\ntime.sleep(0.05)\n"
+            "print('frame-1-check.png')\n",
+            "0.001",
+            stream,
+        )
+        driver._pictures()
+        output = stream.getvalue()
+        self.same(driver.failed, 1, "the budget check fails the run")
+        self.contains(
+            output,
+            "FAIL the pictures fit the post-processing budget",
+            "the claim",
+        )
+        self.contains(
+            output,
+            "  expected: at most 0.001 s in pictures.py",
+            "the budget",
+        )
+        self.matches(
+            output,
+            r"  actual: [0-9.]+ s in pictures\.py",
+            "the seconds it took",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

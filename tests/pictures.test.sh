@@ -79,20 +79,51 @@ same() { # same GOT WANT CLAIM
 same "$(name frame-1-step-start.png)" 12.000 'the frame at the start of the step'
 same "$(name frame-1-check.png)" 17.000 'the frame at the moment the check was decided'
 same "$(name frame-1-step-end.png)" 22.000 'and the frame at the end of the step'
-same "$(name frame-1-action-1-before.png)" 12.800 'a frame just before each action the harness took'
-same "$(name frame-1-action-2-before.png)" 15.800 'the second action too'
-same "$(name frame-1-input-1-before.png)" 17.800 'typing is an action, and gets a frame'
-same "$(name frame-1-capture-1-after.png)" 15.200 'a frame just after each change the capture service recorded'
-same "$(name frame-1-capture-2-after.png)" 20.200 'the second change too'
-same "$(name frame-1-action-3-before.png)" '' 'an action outside the step is not in it'
-same "$(name frame-1-capture-3-after.png)" '' 'and neither is a capture outside it'
-same "$(printf '%s\n' "$plan" | grep -c .)" 8 'only the frames the step has'
+same "$(name frame-1-action-2-before.png)" 15.800 'the last action at or before the check'
+same "$(name frame-1-input-1-before.png)" 17.800 'the first action after it, typing included'
+same "$(name frame-1-capture-1-after.png)" 15.200 'the first capture before it, the screen the check looked at'
+same "$(name frame-1-capture-2-after.png)" 20.200 'and the first capture after it'
+same "$(name frame-1-action-1-before.png)" '' 'an earlier action in the step is not pictured'
+same "$(name frame-1-capture-3-after.png)" '' 'and neither is a capture outside the step'
+same "$(printf '%s\n' "$plan" | grep -c .)" 7 'only the bounded handful of frames'
 
 # The gaps are a setting, because a tap stamped when the phone took it and a
 # capture stamped after the screen changed are both a moment past the screen.
 plan=$(python3 "$PICTURES" --plan "$RUN" --before 0.5 --after 0.1 2>/dev/null)
-same "$(name frame-1-action-1-before.png)" 12.500 'how far before an action is a setting'
+same "$(name frame-1-action-2-before.png)" 15.500 'how far before an action is a setting'
 same "$(name frame-1-capture-1-after.png)" 15.100 'and how far after a capture'
+
+# A long step is the case the bound is for: twenty actions and ten captures in
+# one step used to plan a before/after frame for every one of them. The check
+# gets the handful that brackets its decision, and the names are still the
+# whole-step ranks, so a person can see the decision was the eleventh action.
+{
+  printf 'start_ns,end_ns,kind,detail\n'
+  printf '500000000,510000000,tap,1 2\n'
+  for i in $(seq 1 20); do
+    ns=$(((30 + i) * 1000000000))
+    printf '%s,%s,tap,720 1600\n' "$ns" "$ns"
+  done
+} >"$RUN/actions.csv"
+{
+  printf 'n,device_ns,wall_ms,trigger\n'
+  for i in $(seq 1 10); do
+    ns=$(((30 + 2 * i) * 1000000000))
+    printf '%s,%s,1794795270752,change\n' "$i" "$ns"
+  done
+} >"$RUN/ui-index.csv"
+cat >"$RUN/failures.csv" <<'EOF'
+check,step,start_ns,fail_ns,end_ns
+9,bounded,30000000000,41500000000,50000000000
+EOF
+plan=$(python3 "$PICTURES" --plan "$RUN" 2>/dev/null)
+same "$(printf '%s\n' "$plan" | grep -c .)" 7 'a step of 20 actions and 10 captures plans the handful, not 30'
+same "$(name frame-9-action-11-before.png)" 42.800 'the last action at or before the decision keeps its rank'
+same "$(name frame-9-action-12-before.png)" 43.800 'the first action after it'
+same "$(name frame-9-capture-1-after.png)" 34.200 'the first capture before it'
+same "$(name frame-9-capture-6-after.png)" 44.200 'and the first capture after it'
+same "$(name frame-9-action-1-before.png)" '' 'the actions from the middle of the step are left out'
+same "$(name frame-9-capture-2-after.png)" '' 'and so are the middle captures'
 
 # A frame is never asked for before the recording begins, nor past its end.
 cat >"$RUN/failures.csv" <<'EOF'
@@ -110,9 +141,10 @@ plan=$(python3 "$PICTURES" --plan "$RUN" --duration 5 2>/dev/null)
 same "$(name frame-2-step-end.png)" 4.950 'a frame past the end of a recording is clamped inside its length'
 
 # A failure at the last instant of the recording: the capture is stamped where
-# `ffprobe` reports the duration (43.860511 s), and the step ends far past it.
-# `-ss <duration>` has no frame to decode, so every planned instant stays just
-# inside the file, including the capture's "after" offset and the step's end.
+# `ffprobe` reports the duration (43.860511 s), just after the decision, and the
+# step ends far past it. `-ss <duration>` has no frame to decode, so every
+# planned instant stays just inside the file, including the capture's "after"
+# offset and the step's end.
 cat >"$RUN/clock.txt" <<'EOF'
 # the recording's own seconds: a device instant is the instant in the video
 ref_ns 0
@@ -121,7 +153,7 @@ drift 1.0
 EOF
 cat >"$RUN/failures.csv" <<'EOF'
 check,step,start_ns,fail_ns,end_ns
-3,last instant,43000000000,43861000000,60000000000
+3,last instant,43000000000,43860000000,60000000000
 EOF
 cat >"$RUN/actions.csv" <<'EOF'
 start_ns,end_ns,kind,detail

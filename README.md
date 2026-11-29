@@ -344,7 +344,17 @@ first and takes the app's saved proxies with it.
   times are uptime, like `event_time_ms` here. Neither file is derived from the
   other. `docs/capture-architecture.md` has the service split.
   `tests/live/frames.sh result-live/<run>/screen.mp4 0:42 95.5` writes a still
-  per moment; it needs ffmpeg on the host. `checks.csv` is the run's verdicts as
+  per moment; it needs ffmpeg on the host. A failed check's pictures are
+  bounded, not every action and capture in its step: `frame-<check>-<name>.png`
+  keeps the step's start and end, the last action at or before the decision and
+  the first action after it, the first capture before it and the first after
+  it, and the decision instant itself — at most seven, whatever the step did,
+  so one failure does not decode the whole recording. The numbers in the names
+  are the action's or capture's place in the step. `pictures.py` runs only for
+  a run with a failed check; its check says how many frames and how many
+  seconds it took, and a run whose pictures take longer than
+  `PHONE_LIVE_PICTURES_BUDGET` seconds (default 90) fails that budget check.
+  `checks.csv` is the run's verdicts as
   a list: one row per check with the step, the harness file and line that asked
   it, the function it was asked from, when the laptop decided it and the claim —
   and a failure prints by itself what happened just before it (the previous
