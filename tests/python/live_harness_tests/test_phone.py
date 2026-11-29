@@ -651,6 +651,42 @@ class PhoneTest(support.Case):
         self.contains(stream.getvalue(), "activity records: 1", "records")
         self.contains(stream.getvalue(), "app nodes: 3", "nodes")
 
+    def test_bundle_fields_stop_at_a_newline(self) -> None:
+        status = (
+            "Result: Bundle[{code=0, data=state=streaming\n"
+            "port=38477\n"
+            "width=720\n"
+            "height=1600\n"
+            "frames=27\n"
+            "grant_route=appop\n"
+            "}]"
+        )
+        self.same(
+            phone_module._bundle_field(status, "state"),
+            "streaming",
+            "a multi-line data reply keeps state on its own line",
+        )
+        recording = (
+            "Result: Bundle[{code=0, data=recording_file=/sdcard/Android/"
+            "data/io.github.mbanucu.screenstream.app/files/"
+            "screenstream-20261129-093000.mp4\n"
+            "recording_from_ns=1700000000000000\n"
+            "recording_to_ns=1700000015000000\n"
+            "frames=27\n"
+            "}]"
+        )
+        self.same(
+            phone_module._bundle_field(recording, "recording_file"),
+            "/sdcard/Android/data/io.github.mbanucu.screenstream.app/files/"
+            "screenstream-20261129-093000.mp4",
+            "the recording path is one field",
+        )
+        self.same(
+            phone_module._bundle_field(recording, "recording_from_ns"),
+            "1700000000000000",
+            "and its base is a number, not the rest of the reply",
+        )
+
     def _b64(self, data: bytes) -> str:
         import base64
 
