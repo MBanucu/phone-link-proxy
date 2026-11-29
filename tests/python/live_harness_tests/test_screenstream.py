@@ -1,4 +1,4 @@
-"""The opt-in screenstream recorder: install, grant, start, record and clean up."""
+"""The screenstream recorder: install, grant, start, record and clean up."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ class ScreenStreamTest(support.Case):
         env = dict(self.sandbox.env)
         env.update(
             {
-                "PHONE_LIVE_SCREENSTREAM": "1",
                 "PHONE_SCREENSTREAM_APK": str(apk),
                 "PHONE_SCREENSTREAM_SHA256": sha256
                 or hashlib.sha256(APK).hexdigest(),
@@ -117,9 +116,6 @@ class ScreenStreamTest(support.Case):
             " ".join(installs[0]), "screenstream.apk", "of the pinned APK"
         )
         self.true(phone.screenstream_recording, "the provider is recording")
-        self.same(
-            phone.screenrecord_pid, "screenstream", "the run knows it records"
-        )
         self.same(
             [phone.screenstream_before, phone.screenstream_new],
             [False, True],
@@ -384,7 +380,6 @@ class ScreenStreamTest(support.Case):
             ]
         )
         phone = self.make_phone()
-        phone.remux_enabled = False
         (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         self.true(
             phone.start_capture(io.StringIO()),
@@ -442,7 +437,6 @@ class ScreenStreamTest(support.Case):
             ]
         )
         phone = self.make_phone()
-        phone.remux_enabled = False
         if recording:
             (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         self.true(phone.start_capture(io.StringIO()), "started")
@@ -485,7 +479,6 @@ class ScreenStreamTest(support.Case):
             "+0.250 s",
             "and a known action instant inside the recording",
         )
-        self.same(phone.clock_fit, "0.0", "the fit claim is an exact zero")
         commands = "\n".join(self.commands())
         self.same("FLASH" in commands, False, "no flash markers are painted")
         self.same(
@@ -572,37 +565,20 @@ class ScreenStreamTest(support.Case):
         self.true(phone.clock_failed, "no pulled file is a failed clock")
         self.contains(phone.clock_error, "no frames", "and says why")
 
-    def test_the_default_path_still_uses_screenrecord_and_flashes(self) -> None:
-        env = dict(self.sandbox.env)
-        env["PHONE_LIVE_CAPTURE"] = "1"
-        phone = phone_module.Phone(
-            "SERIAL",
-            self.sandbox.artifacts,
-            env=env,
-            sleep=lambda _seconds: None,
-            now_ms=lambda: 123456,
-        )
-        phone.capture_dumps = True
-        self.sandbox.answer_adb(
-            [
-                {"match": "screenrecord", "out": "4242\n"},
-                {"match": "org.phonelink.capture.FLASH", "out": "result=0\n"},
-            ]
-        )
-        self.true(phone.start_capture(io.StringIO()), "the default started")
+    def test_screenstream_is_the_only_recorder_without_a_switch(self) -> None:
+        self.answer(handlers=self.streaming_handlers())
+        phone = self.make_phone()
+        self.true(phone.start_capture(io.StringIO()), "the run started a capture")
         commands = "\n".join(self.commands())
         self.contains(
             commands,
-            "screenrecord --bit-rate 4000000 --time-limit 1800",
-            "the default recorder is unchanged",
+            "content call --uri content://io.github.mbanucu.screenstream.control "
+            "--method record",
+            "screenstream records every run",
         )
-        self.contains(
-            commands,
-            "org.phonelink.capture.FLASH",
-            "and the flashes are still painted",
-        )
+        self.same("screenrecord" in commands, False, "screenrecord is gone")
         self.same(
-            "content call" in commands,
+            "org.phonelink.capture.FLASH" in commands,
             False,
-            "the screenstream provider is not involved",
+            "and no flash markers are painted",
         )

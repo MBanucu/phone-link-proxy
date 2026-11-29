@@ -53,13 +53,13 @@ redundant.
 
 ## Cost and cleanup
 
-The default run builds and installs `phone-link-proxy-test.apk`, `capture.apk`
-and `devicetest.apk`; screenstream is not on that path. The #96 path
-(`PHONE_LIVE_SCREENSTREAM=1`, implemented in
+A run builds and installs `phone-link-proxy-test.apk`, `capture.apk`,
+`devicetest.apk` and the pinned screenstream 0.3.0 APK. screenstream
+(implemented in
 [#94](https://github.com/MBanucu/phone-link-proxy/issues/94) and
-[#95](https://github.com/MBanucu/phone-link-proxy/issues/95)) adds another
-APK, a `PROJECT_MEDIA` app-op and its restore. Under (a), `capture/` keeps its
-current cleanup: append its component to
+[#95](https://github.com/MBanucu/phone-link-proxy/issues/95)) adds the
+`PROJECT_MEDIA` app-op and its restore. `capture/` keeps its current cleanup:
+append its component to
 `enabled_accessibility_services`, put both accessibility settings back, then
 uninstall. No shipped proxy or screenstream app changes, and no accessibility
 service is enabled outside that test install.
@@ -69,9 +69,9 @@ service is enabled outside that test install.
 Both services stamp `SystemClock.elapsedRealtimeNanos()`, so a frame and a UI
 record can be placed on one line:
 
-- `capture/`: `index.csv` (`device_ns`), `actions.csv` (`start_ns`, `end_ns`)
-  and `clock.csv` are elapsed realtime; the harness's `input.csv` brackets the
-  same clock with its two readings. The `events.csv` row (#97) also carries
+- `capture/`: `index.csv` (`device_ns`) and `actions.csv` (`start_ns`,
+  `end_ns`) are elapsed realtime; the harness's `input.csv` brackets the same
+  clock with its two readings. The `events.csv` row (#97) also carries
   `event_time_ms` from `AccessibilityEvent.getEventTime()`, which is
   `uptimeMillis` and **excludes deep sleep**; record both and never treat their
   difference as a constant.
@@ -80,8 +80,8 @@ record can be placed on one line:
   `recording_from_ns + pts * 1e9 / 90000` — no flash fit. Its UI snapshots use
   `device_ns` on the same clock; its events use the uptime clock as above.
 
-If the pixel source becomes screenstream, only the pixel side changes; the
-capture files and their joins stay as they are.
+screenstream is the pixel source; the capture files and their joins stay as
+they are. The service no longer paints flash markers or writes `clock.csv`.
 
 ## What would change this
 

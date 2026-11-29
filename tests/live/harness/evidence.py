@@ -5,7 +5,8 @@ append-only, ``uplink.csv`` says whose fault a failed tunnel check was,
 ``input.csv`` records the instants ``input`` could not tell, and
 ``failures.csv`` says where in the recording a check was decided. The shapes
 are a contract with ``tests/live/results.py``, ``tests/live/pictures.py`` and
-the clock fit, so they live here once instead of in a step function's printf.
+the recording's clock, so they live here once instead of in a step function's
+printf.
 
 These writers reproduce the shell's ``printf`` exactly, including its quoting:
 ``uplink.csv`` quotes the egress and verdict columns, ``checks.csv`` doubles a
@@ -33,7 +34,6 @@ UPLINK = "uplink.csv"
 FAILURES = "failures.csv"
 RUN_SETTINGS = "run.csv"
 CLOCK = "clock.txt"
-CLOCK_EDGES = "clock.csv"
 
 
 def append_timing(

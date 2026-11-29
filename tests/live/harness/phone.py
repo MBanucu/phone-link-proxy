@@ -4,7 +4,7 @@ This is what ``tests/live/phone.sh`` used to be. It knows how to run a
 command on the phone, where a dump or a recording lands, and which broadcast
 starts a capture; it makes no claims and decides no verdict. The parsing rules
 live in :mod:`harness.uiautomator`, the estimate in :mod:`harness.eta`, and
-the clock fit in :mod:`harness.clock` / :mod:`harness.clockfit`.
+the recording's clock in :mod:`harness.clock`.
 
 The shell's observable conventions are kept:
 
@@ -51,14 +51,13 @@ from typing import Sequence, TextIO
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from harness import clock, clockfit, evidence, uiautomator
+    from harness import clock, evidence, uiautomator
 else:
-    from . import clock, clockfit, evidence, uiautomator
+    from . import clock, evidence, uiautomator
 
 REMOTE_DUMP = "/sdcard/proxy-app-ui.xml"
 REMOTE_SYSTEM_DUMP = "/sdcard/proxy-app-system.xml"
 REMOTE_SHOT = "/sdcard/proxy-app-shot.xml"
-REMOTE_RECORDING = "/sdcard/proxy-app.mp4"
 TAP_SERVICE = "org.phonelink.proxy"
 
 # A control inside a dialog that is still animating moves between dumps; a tap
@@ -69,9 +68,9 @@ UI_TAP_BUDGET_MS = 3000
 UI_TAP_POLL_MS = 500
 UI_TAP_MAX_DUMPS = 60
 
-# screenstream is the opt-in replacement for screenrecord. Its release APK is
-# pinned by hash: a different file is a different program, and the harness
-# refuses to install one it was not written against.
+# screenstream is the run's recorder. Its release APK is pinned by hash: a
+# different file is a different program, and the harness refuses to install one
+# it was not written against.
 SCREENSTREAM_PKG = "io.github.mbanucu.screenstream.app"
 SCREENSTREAM_ACTIVITY = "io.github.mbanucu.screenstream.ScreenStreamActivity"
 SCREENSTREAM_CONTROL = "content://io.github.mbanucu.screenstream.control"
@@ -82,7 +81,7 @@ SCREENSTREAM_VERSION = "0.3.0"
 
 
 class ScreenStreamError(RuntimeError):
-    """The run asked for screenstream and it could not be installed or started."""
+    """screenstream could not be installed or started."""
 
 
 @dataclass(frozen=True)
@@ -121,8 +120,6 @@ class Phone:
         env: dict[str, str] | None = None,
         sleep=time.sleep,
         now_ms=None,
-        remux_script: str | os.PathLike[str] | None = None,
-        clock_module=None,
     ) -> None:
         self.env = dict(os.environ if env is None else env)
         self.serial = serial
@@ -146,24 +143,16 @@ class Phone:
         )
         self.sleep = sleep
         self.now_ms = now_ms or (lambda: int(time.time() * 1000))
-        self.clock_module = clock_module or clock
-        self.remux_script = Path(
-            remux_script
-            or Path(__file__).resolve().parents[1] / "remux.sh"
-        )
 
         self.capture_dumps = False
         self.capture_old_services = ""
         self.capture_old_enabled = ""
         self.sequence_stopped = ""
         self.sequence_value = ""
-        self.screenrecord_pid = ""
         self.snapshot_thread: threading.Thread | None = None
         self.capturing = False
-        self.remuxed = False
-        self.remux_failed = False
+        self.recording_seconds: float | None = None
         self.clock_summary = ""
-        self.clock_fit = ""
         self.clock_failed = False
         self.clock_error = ""
         self.screen_timeout: str | None = None
@@ -171,12 +160,8 @@ class Phone:
         self.autofill_service = ""
         self.verifier_setting = ""
 
-        self.flash_edges = int(self.env.get("PHONE_LIVE_FLASH_EDGES", "8"))
-        self.flash_period = int(self.env.get("PHONE_LIVE_FLASH_PERIOD", "200"))
         self.capture_enabled = self.env.get("PHONE_LIVE_CAPTURE", "1") != "0"
-        self.remux_enabled = self.env.get("PHONE_LIVE_REMUX", "1") != "0"
 
-        self.screenstream = self.env.get("PHONE_LIVE_SCREENSTREAM", "0") == "1"
         self.screenstream_apk = Path(
             self.env.get("PHONE_SCREENSTREAM_APK")
             or Path(__file__).resolve().parents[3]
@@ -427,14 +412,6 @@ class Phone:
         self.shell(
             "am", "broadcast", "-a", f"{self.capture_pkg}.WATCH",
             "--ez", "watch", "true" if enabled else "false",
-            "-n", f"{self.capture_pkg}/.DumpReceiver",
-        )
-
-    def flash_markers(self) -> None:
-        self.shell(
-            "am", "broadcast", "-a", f"{self.capture_pkg}.FLASH",
-            "--ei", "edges", str(self.flash_edges),
-            "--ei", "period", str(self.flash_period),
             "-n", f"{self.capture_pkg}/.DumpReceiver",
         )
 
@@ -964,38 +941,12 @@ class Phone:
     def start_capture(self, out: TextIO | None = None) -> bool:
         if not self.capture_enabled:
             return False
-        if self.screenstream:
-            self.screenstream_start(out=out)
-            if self.capture_dumps:
-                self.capture_watch(True)
-            else:
-                (self.artifacts / ".capturing").write_text("", encoding="utf-8")
-                self.snapshot_thread = threading.Thread(
-                    target=self.ui_snapshots, daemon=True
-                )
-                self.snapshot_thread.start()
-            self.capturing = True
-            print(
-                f"capture: screen.mp4 (screenstream) and ui-*.xml "
-                f"in {self.artifacts}",
-                file=out or sys.stdout,
-            )
-            return True
-        self.shell("rm", "-f", REMOTE_RECORDING)
-        pid = self.shell(
-            "screenrecord --bit-rate 4000000 --time-limit 1800 "
-            f"{REMOTE_RECORDING} >/dev/null 2>&1 & echo $!"
-        )
-        self.screenrecord_pid = re.sub(r"[\r\n ]", "", pid)
+        # screenstream is the only recorder: a run that cannot install or start
+        # it fails with ScreenStreamError instead of falling back to
+        # screenrecord. The capture app is still the UI dump source.
+        self.screenstream_start(out=out)
         if self.capture_dumps:
             self.capture_watch(True)
-            # screenrecord only encodes a screen that changes; the shade gives
-            # it a first frame and the phone paints its clock into it.
-            self.shell("cmd", "statusbar", "expand-notifications")
-            self.settle(500)
-            self.shell("cmd", "statusbar", "collapse")
-            self.settle(500)
-            self.flash_markers()
         else:
             (self.artifacts / ".capturing").write_text("", encoding="utf-8")
             self.snapshot_thread = threading.Thread(
@@ -1004,17 +955,13 @@ class Phone:
             self.snapshot_thread.start()
         self.capturing = True
         print(
-            f"capture: screen.mp4 and ui-*.xml in {self.artifacts}",
+            f"capture: screen.mp4 (screenstream) and ui-*.xml "
+            f"in {self.artifacts}",
             file=out or sys.stdout,
         )
         return True
 
-    # -- screenstream, the opt-in recorder -----------------------------
-    def _flash_pause(self) -> float:
-        return float(
-            format(self.flash_edges * self.flash_period / 1000.0 + 0.6, ".1f")
-        )
-
+    # -- screenstream, the recorder ------------------------------------
     def _package_installed(self, package: str) -> bool:
         result = self.shell_result("pm", "path", package)
         return result.code == 0 and "package:" in result.out
@@ -1053,8 +1000,8 @@ class Phone:
         """Install the pinned APK, grant the projection, start and record.
 
         Every step is checked and a failure raises :class:`ScreenStreamError`;
-        there is no fallback to ``screenrecord`` once the switch is on. The
-        teardown in the ``except`` puts back whatever this had already changed.
+        there is no fallback to ``screenrecord``. The teardown in the
+        ``except`` puts back whatever this had already changed.
         """
         if not self.screenstream_apk.is_file():
             raise ScreenStreamError(
@@ -1071,6 +1018,7 @@ class Phone:
         self.screenstream_touched = True
         self.screenstream_from_ns = 0
         self.screenstream_remote = ""
+        self.recording_seconds = None
         try:
             self.screenstream_before = self._package_installed(SCREENSTREAM_PKG)
             installed = self.phone(
@@ -1114,9 +1062,6 @@ class Phone:
                     f"{_result_text(recorded)}"
                 )
             self.screenstream_recording = True
-            # The driver only asks whether a recording is running; screenstream
-            # has no screenrecord pid.
-            self.screenrecord_pid = "screenstream"
             if out is not None:
                 print(
                     f"capture: screenstream {self.screenstream_version} started",
@@ -1192,66 +1137,25 @@ class Phone:
                 self.phone("uninstall", SCREENSTREAM_PKG)
                 self.screenstream_new = False
             self.screenstream_touched = False
-            if self.screenrecord_pid == "screenstream":
-                self.screenrecord_pid = ""
         if failure:
             self.screenstream_failed = failure
             print(f"screenstream: {failure}", file=sys.stderr)
 
     def stop_capture(self) -> None:
-        if self.screenstream:
-            # A run whose capture never opened has nothing to finalise; in
-            # particular, capture off must not become a failed clock.
-            if not self.capturing and not self.screenstream_touched:
-                return
-            self._stop_screenstream_capture()
+        # A run whose capture never opened has nothing to finalise; in
+        # particular, capture off must not become a failed clock.
+        if not self.capturing and not self.screenstream_touched:
             return
-        if not self.capturing:
-            return
-        self.capturing = False
-        if self.screenrecord_pid and self.capture_dumps:
-            self.flash_markers()
-            self.sleep(self._flash_pause())
-        if self.capture_dumps:
-            self.capture_watch(False)
-            # The directory is the list: ui-*.xml, index.csv, actions.csv,
-            # clock.csv and the raw events.csv all come across in one pull; the
-            # service has flushed events.csv before the watch-off broadcast
-            # returned. The phone's copy goes, index.csv is renamed below.
-            self.phone("pull", f"{self.capture_dir}/.", str(self.artifacts) + "/")
-            self.shell("rm", "-rf", self.capture_dir)
-            index = self.artifacts / "index.csv"
-            if index.is_file():
-                os.replace(index, self.artifacts / "ui-index.csv")
-            latest = self.artifacts / "latest.xml"
-            if latest.exists():
-                latest.unlink()
-        marker = self.artifacts / ".capturing"
-        if marker.exists():
-            marker.unlink()
-        if self.snapshot_thread is not None:
-            self.snapshot_thread.join()
-            self.snapshot_thread = None
-        if self.screenrecord_pid:
-            self.shell("kill", "-INT", self.screenrecord_pid)
-            self.sleep(2)
-            self.phone(
-                "pull", REMOTE_RECORDING, str(self.artifacts / "screen.mp4")
-            )
-            self.shell("rm", "-f", REMOTE_RECORDING)
-            self.screenrecord_pid = ""
-            recording = self.artifacts / "screen.mp4"
-            if self.remux_enabled and recording.is_file():
-                self._remux(recording)
-        self.calibrate_clock()
-
-    def _stop_screenstream_capture(self) -> None:
         self.capturing = False
         # screenstream's final reply carries the recording's own base, so there
         # are no flashes to paint and no fit to make.
         self.screenstream_stop()
         if self.capture_dumps:
             self.capture_watch(False)
+            # The directory is the list: ui-*.xml, index.csv, actions.csv and
+            # the raw events.csv all come across in one pull; the service has
+            # flushed events.csv before the watch-off broadcast returned. The
+            # phone's copy goes, index.csv is renamed below.
             self.phone("pull", f"{self.capture_dir}/.", str(self.artifacts) + "/")
             self.shell("rm", "-rf", self.capture_dir)
             index = self.artifacts / "index.csv"
@@ -1266,31 +1170,7 @@ class Phone:
         if self.snapshot_thread is not None:
             self.snapshot_thread.join()
             self.snapshot_thread = None
-        recording = self.artifacts / "screen.mp4"
-        if self.remux_enabled and recording.is_file():
-            self._remux(recording)
-        self.calibrate_clock()
-
-    def _remux(self, recording: Path) -> None:
-        log = (self.artifacts / "remux.txt").open("w", encoding="utf-8")
-        try:
-            done = subprocess.run(
-                ["bash", str(self.remux_script), str(recording)],
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                env=self.env,
-                check=False,
-            )
-        except OSError:
-            self.remux_failed = True
-            return
-        finally:
-            log.close()
-        if done.returncode == 0:
-            self.remuxed = True
-        else:
-            self.remux_failed = True
+        self._screenstream_clock()
 
     def _recording_seconds(self, recording: Path) -> float | None:
         """The recording's length from ffprobe, or None when it cannot be read."""
@@ -1300,7 +1180,7 @@ class Phone:
             ffmpeg = clock.find_ffmpeg(self.env)
             ffprobe = clock.find_ffprobe(self.env, ffmpeg)
             duration = clock.probe_duration(ffprobe, recording)
-        except clockfit.ClockError:
+        except clock.ClockError:
             return None
         try:
             return float(duration)
@@ -1327,9 +1207,7 @@ class Phone:
                 return found
         return first(self.artifacts / evidence.INPUT, 0)
 
-    def _screenstream_clock(
-        self, out: TextIO | None = None
-    ) -> clockfit.Fit | None:
+    def _screenstream_clock(self, out: TextIO | None = None) -> None:
         """Write the exact clock from the final recording reply; no fit."""
         stream = out or sys.stdout
         from_ns = self.screenstream_from_ns
@@ -1339,7 +1217,7 @@ class Phone:
                 "screenstream's final recording reply had no recording_from_ns"
             )
             print(f"clock: {self.clock_error}", file=stream)
-            return None
+            return
         recording = self.artifacts / "screen.mp4"
         seconds = self._recording_seconds(recording)
         if seconds is None or seconds <= 0:
@@ -1348,7 +1226,8 @@ class Phone:
                 f"the screenstream recording at {recording} has no frames"
             )
             print(f"clock: {self.clock_error}", file=stream)
-            return None
+            return
+        self.recording_seconds = seconds
         # An instant the capture app put on the phone's clock has to land in
         # the recording; a base from another boot, or a zero, would not.
         known_ns = self._known_device_ns()
@@ -1361,15 +1240,13 @@ class Phone:
                 f"(+{known_s:.3f} s)"
             )
             print(f"clock: {self.clock_error}", file=stream)
-            return None
-        fit = clockfit.exact_fit(from_ns)
+            return
         (self.artifacts / evidence.CLOCK).write_text(
-            clockfit.exact_text(from_ns), encoding="utf-8"
+            clock.exact_text(from_ns), encoding="utf-8"
         )
         self.clock_summary = f"screenstream recording_from_ns {from_ns}, 0 ppm"
         if known_s is not None:
             self.clock_summary += f"; {known_ns} is at +{known_s:.3f} s"
-        self.clock_fit = format(fit.fit_ms, ".1f")
         print(f"clock: {self.clock_summary}", file=stream)
         print(
             "       so a device_ns in ui-index.csv, actions.csv or input.csv is",
@@ -1379,36 +1256,6 @@ class Phone:
             "       mapped by subtracting recording_from_ns; there is no fit",
             file=stream,
         )
-        return fit
-
-    def calibrate_clock(self, out: TextIO | None = None) -> clockfit.Fit | None:
-        if self.screenstream:
-            return self._screenstream_clock(out)
-        recording = self.artifacts / "screen.mp4"
-        edges = self.artifacts / "clock.csv"
-        if not recording.is_file() or not edges.is_file():
-            return None
-        try:
-            fit = self.clock_module.fit_recording(self.artifacts, env=self.env)
-        except clockfit.ClockError:
-            self.clock_failed = True
-            print(
-                "clock: the flashes could not be fitted to the recording",
-                file=out or sys.stdout,
-            )
-            return None
-        self.clock_summary = clockfit.summary(fit).removeprefix("clock: ")
-        self.clock_fit = format(fit.fit_ms, ".1f")
-        print(f"clock: {self.clock_summary}", file=out or sys.stdout)
-        print(
-            "       so a device_ns in ui-index.csv, actions.csv or input.csv is",
-            file=out or sys.stdout,
-        )
-        print(
-            "       mapped by clock.txt; the flashes are in clock.csv",
-            file=out or sys.stdout,
-        )
-        return fit
 
 
 def _bundle_field(output: str, key: str) -> str:

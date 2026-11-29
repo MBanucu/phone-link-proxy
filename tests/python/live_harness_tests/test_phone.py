@@ -25,18 +25,6 @@ class PhoneTest(support.Case):
     def commands(self) -> list[str]:
         return self.sandbox.adb_shell_commands()
 
-    def test_default_remux_script_is_beside_the_package(self) -> None:
-        self.same(
-            self.phone.remux_script,
-            support.LIVE / "remux.sh",
-            "the default remux helper is the live one, not a path under tests/",
-        )
-        self.same(
-            self.phone.remux_script.is_file(),
-            True,
-            "and it is a file",
-        )
-
     def test_device_ns_and_its_invalid_counterparts(self) -> None:
         self.sandbox.answer_adb(
             [

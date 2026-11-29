@@ -4,9 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.accessibilityservice.AccessibilityService.GestureResultCallback;
 import android.content.BroadcastReceiver;
-import android.graphics.Color;
 import android.graphics.Path;
-import android.graphics.PixelFormat;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -14,8 +12,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
-import android.view.View;
-import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -31,8 +27,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Writes the screen to XML, takes the harness's touches, and marks the screen
- * with the phone's clock — everything printed with
+ * Writes the screen to XML, takes the harness's touches, and stamps every
+ * capture, event and touch with the phone's clock — everything printed with
  * {@link SystemClock#elapsedRealtimeNanos()}, so the record of a run and the
  * recording of it can be compared.
  *
@@ -48,12 +44,6 @@ import java.util.Locale;
  * both immediate and stamped — with the very clock the captures use. The same
  * goes for Back and Home.
  *
- * <p>Why the flash: the recording is the only record with every frame in it,
- * and its timeline starts whenever {@code screenrecord} got going, which
- * nothing on the phone can name. So the service paints the whole screen a
- * colour nothing else is, at instants it writes down, at the start and at the
- * end of a run; finding those flashes in the mp4 ties the two clocks together.
- *
  * <p>Files live in the app's own external directory,
  * {@code /sdcard/Android/data/org.phonelink.capture/files}, which adb can read
  * without any storage permission:
@@ -66,7 +56,6 @@ import java.util.Locale;
  *                accessibility events, one row per event (or a coalesced run),
  *                with the capture it caused or `coalesced`
  * actions.csv    start_ns, end_ns, kind, detail — one per touch or key
- * clock.csv      device_ns, wall_ms, on|off — one per flash edge
  * </pre>
  */
 public final class DumpService extends AccessibilityService {
@@ -88,9 +77,6 @@ public final class DumpService extends AccessibilityService {
     private final Object gestureLock = new Object();
     private boolean gestureOver;
 
-    /** The flash colour: nothing else on this phone is a full screen of it. */
-    private static final int FLASH_COLOUR = 0xFFFF00FF;
-
     private static DumpService instance;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -105,7 +91,6 @@ public final class DumpService extends AccessibilityService {
      */
     private EventLog events;
     private volatile boolean watching;
-    private View flash;
     /** The one broadcast parked until the screen says what it is waiting for. */
     private Waiter waiter;
     /**
@@ -175,7 +160,6 @@ public final class DumpService extends AccessibilityService {
             log.close();
         }
         handler.removeCallbacksAndMessages(null);
-        removeFlash();
         if (sequenceThread != null) {
             sequenceThread.quitSafely();
             sequenceThread = null;
@@ -619,103 +603,6 @@ public final class DumpService extends AccessibilityService {
         }
         append(new File(dir, "actions.csv"), "start_ns,end_ns,kind,detail\n",
                 String.format(Locale.ROOT, "%d,%d,%s,%s%n", start, end, kind, detail));
-    }
-
-    //
-    // --- the flash --------------------------------------------------------
-
-    /**
-     * Paints the screen the flash colour for {@code edges} transitions, holding
-     * each for {@code periodMs}, and writes down when each one happened. Even
-     * counts end on the screen behind, which is what a caller wants.
-     *
-     * <p>The overlay window is made once, up front, and the edges only change
-     * its colour: putting a window up costs tens of milliseconds more than
-     * repainting one, and an edge that cost more than its neighbours would put
-     * its own latency into the fit instead of the phone's screen.
-     */
-    void flash(int edges, long periodMs) {
-        if (edges < 1) {
-            return;
-        }
-        // Only the debounced capture is dropped, not everything this handler
-        // holds: a broadcast waiting on the screen has its timeout parked here
-        // too, and it must still time out.
-        handler.removeCallbacks(pending);
-        setFlash(false);
-        handler.postDelayed(() -> step(edges, periodMs, 0), 100);
-    }
-
-    private void step(int edges, long periodMs, int i) {
-        boolean on = i % 2 == 0;
-        setFlash(on);
-        long now = SystemClock.elapsedRealtimeNanos();
-        if (dir != null) {
-            append(new File(dir, "clock.csv"), "device_ns,wall_ms,state\n",
-                    String.format(Locale.ROOT, "%d,%d,%s%n", now,
-                            System.currentTimeMillis(), on ? "on" : "off"));
-        }
-        if (i + 1 < edges) {
-            handler.postDelayed(() -> step(edges, periodMs, i + 1), periodMs);
-        } else {
-            // The window stays up, clear, for a moment after the last edge and
-            // then goes: taking it away must not be a change the recording
-            // keeps as the last one, since the last one is what the clock is
-            // counted back from.
-            handler.postDelayed(this::removeFlash, periodMs * 2);
-        }
-    }
-
-    /** The overlay window, made the first time it is asked for. */
-    private View flashWindow() {
-        if (flash != null) {
-            return flash;
-        }
-        WindowManager windows = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (windows == null) {
-            return null;
-        }
-        View view = new View(this);
-        view.setBackgroundColor(Color.TRANSPARENT);
-        // Not focusable and not touchable: the screen underneath is what the
-        // harness is about to act on, and this must only colour it.
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        try {
-            windows.addView(view, params);
-            flash = view;
-            return view;
-        } catch (RuntimeException e) {
-            Log.w(TAG, "cannot paint the flash", e);
-            return null;
-        }
-    }
-
-    /** On is the flash colour, off is nothing at all — the same window either way. */
-    private void setFlash(boolean on) {
-        View view = flashWindow();
-        if (view != null) {
-            view.setBackgroundColor(on ? FLASH_COLOUR : Color.TRANSPARENT);
-        }
-    }
-
-    private void removeFlash() {
-        View view = flash;
-        flash = null;
-        WindowManager windows = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (view != null && windows != null) {
-            try {
-                windows.removeView(view);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "cannot take the flash away", e);
-            }
-        }
     }
 
     //

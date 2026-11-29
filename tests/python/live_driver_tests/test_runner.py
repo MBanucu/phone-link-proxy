@@ -159,7 +159,7 @@ class ClockPhone(FakePhone):
 
     def __init__(self) -> None:
         super().__init__()
-        self.screenrecord_pid = "4242"
+        self.screenstream_recording = True
         self.clock = 10_000_000_000
 
     def device_ns(self) -> int:
@@ -672,9 +672,8 @@ DAILY_DUMP_WITH_COUNTERS = (
 class DailyDumpTest(support.Case):
     def cleanup_driver(self, before: str, after: str, stream: io.StringIO) -> Driver:
         phone = FakePhone()
-        phone.clock_summary = "16 edges, +/- 4.5 ms, 308 s"
-        phone.clock_fit = "4.5"
-        phone.remuxed = True
+        phone.clock_summary = "screenstream recording_from_ns 1000000000, 0 ppm"
+        phone.recording_seconds = 10.0
         phone.shell_answers.append(
             ("dumpsys activity service org.phonelink.proxy/", after)
         )
@@ -753,9 +752,8 @@ class CleanupTest(support.Case):
 
     def test_cleanup_puts_the_phone_back_and_finishes_the_evidence(self) -> None:
         phone = FakePhone()
-        phone.clock_summary = "16 edges, +/- 4.5 ms, 308 s"
-        phone.clock_fit = "4.5"
-        phone.remuxed = True
+        phone.clock_summary = "screenstream recording_from_ns 1000000000, 0 ppm"
+        phone.recording_seconds = 10.0
         phone.shell_answers.append(("dumpsys activity service org.phonelink.proxy/", "same"))
         stream = io.StringIO()
         driver = self.cleanup_driver(phone, stream)
@@ -767,10 +765,15 @@ class CleanupTest(support.Case):
         self.contains(output, "PASS the daily proxy is untouched", "the daily proxy is read back")
         self.contains(
             output,
-            "PASS the recording and the phone share a clock (16 edges, +/- 4.5 ms, 308 s)",
-            "the clock fit is a claim",
+            "PASS the recording and the phone share a clock "
+            "(screenstream recording_from_ns 1000000000, 0 ppm)",
+            "the exact clock is a claim",
         )
-        self.contains(output, "PASS the recording plays from its first byte", "the remux is a claim")
+        self.contains(
+            output,
+            "PASS the recording is a complete MP4 (10.000 s)",
+            "the readable recording is a claim",
+        )
         self.contains(output, "4 passed, 0 failed", "the cleanup claims are the run's")
         timings = list(csv.reader(self.text(driver.paths.timings).splitlines()))
         self.same(
@@ -803,24 +806,35 @@ class CleanupTest(support.Case):
             "and the provider's answer is the reason",
         )
 
-    def test_a_bad_clock_fit_is_not_a_bare_fail(self) -> None:
+    def test_a_missing_clock_is_not_a_bare_fail(self) -> None:
         phone = FakePhone()
-        phone.clock_summary = "16 edges, +/- 20.0 ms, 308 s"
-        phone.clock_fit = "20.0"
+        phone.clock_failed = True
+        phone.clock_error = (
+            "screenstream's final recording reply had no recording_from_ns"
+        )
         phone.shell_answers.append(("dumpsys activity service org.phonelink.proxy/", "same"))
         stream = io.StringIO()
         driver = self.cleanup_driver(phone, stream)
         driver.stable_before = "same"
         code = driver.cleanup()
         output = stream.getvalue()
-        self.same(code, 1, "a bad fit fails the run")
+        self.same(code, 1, "a missing clock fails the run")
         self.contains(output, "FAIL the recording and the phone share a clock", "the claim")
-        self.contains(output, "  expected: a fit of at most 10 ms", "the expected value")
-        self.contains(output, "  actual: 16 edges, +/- 20.0 ms, 308 s", "and what the fit was")
+        self.contains(
+            output,
+            "  expected: screenstream's recording_from_ns",
+            "the expected value",
+        )
+        self.contains(
+            output,
+            "  actual: screenstream's final recording reply had no "
+            "recording_from_ns",
+            "and what the clock said",
+        )
 
     def test_a_filtered_run_writes_PARTIAL_not_TOTAL(self) -> None:
         phone = FakePhone()
-        phone.remuxed = True
+        phone.recording_seconds = 10.0
         stream = io.StringIO()
         driver = driver_for(self, only="stop", phone=phone, out=stream)
         driver.finished = True

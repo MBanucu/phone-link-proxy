@@ -323,7 +323,7 @@ first and takes the app's saved proxies with it.
   `device_ns,event_time_ms,type,package,class,content_change_types,window_id,repeat,capture`.
   `type` is Android's name (`TYPE_WINDOW_STATE_CHANGED`, `TYPE_VIEW_SCROLLED`,
   ...). `device_ns` is the receipt on `elapsedRealtimeNanos()` — the same clock
-  as `ui-index.csv`, `actions.csv` and the video fit — while `event_time_ms` is
+  as `ui-index.csv`, `actions.csv` and the recording — while `event_time_ms` is
   the event's own `getEventTime()`, on the uptime clock, which stops in deep
   sleep; they are equal for a run that never sleeps and differ by the sleep
   afterwards. Compare `event_time_ms` only with other uptime readings, and map
@@ -367,15 +367,14 @@ first and takes the app's saved proxies with it.
   this run cost" a question with an answer. `PHONE_LIVE_CAPTURE=0` turns the
   recording and the snapshots off for a quick run.
 
-  `PHONE_LIVE_SCREENSTREAM=1` records with the released screenstream 0.3.0
-  instead of `screenrecord`; the default stays `screenrecord`. The APK is
-  `PHONE_SCREENSTREAM_APK` (default
+  The recorder is the released screenstream 0.3.0; there is no other recorder
+  and no switch to opt out. The APK is `PHONE_SCREENSTREAM_APK` (default
   `build/screenstream-0.3.0.apk`) and it is pinned by sha256
   `ec36ea8cb2d90b1796990564b8cdffa7311932b81d97a7e98405c545fd012d01`
   (`PHONE_SCREENSTREAM_SHA256` overrides the pin only deliberately). A missing
   file, a different hash or an install whose `versionName` is not
-  `PHONE_SCREENSTREAM_VERSION` (0.3.0) fails the run before anything is
-  recorded; there is no fallback to `screenrecord`. The run installs with
+  `PHONE_SCREENSTREAM_VERSION` (0.3.0) fails the run with `ScreenStreamError`
+  before anything is recorded. The run installs with
   `adb install -r`, grants `PROJECT_MEDIA` with `appops set --uid` immediately
   before the start, starts the activity with
   `am start -n …/ScreenStreamActivity --ei port 0 --ei scale 2` (the provider's
@@ -386,16 +385,14 @@ first and takes the app's saved proxies with it.
   `--method recording` for the file, pulls it to `screen.mp4`, calls
   `--method stop` and puts both app-op modes back to `default`. A pre-existing
   install is left in place; an install this run made is removed unless
-  `PHONE_SCREENSTREAM_KEEP=1`. Its final reply also carries
-  `recording_from_ns`, so in this mode `clock.txt` is the recording's exact
-  base rather than a flash fit: `ref_ns 0`, `offset_s
-  -recording_from_ns/1e9`, `drift 1.000000000` and `drift_ppm 0.0`. Every
-  `device_ns` in `ui-index.csv`, `actions.csv` and `input.csv` maps onto a
-  frame by subtracting that base; no flash markers are painted. A missing or
-  zero base, a pulled recording with no frames, or an action instant outside
-  the file's span fails the clock instead of falling back to a fit. The
-  capture APK still supplies the `ui-*.xml` dumps,
-  and the default `screenrecord` path, flashes and fit are unchanged.
+  `PHONE_SCREENSTREAM_KEEP=1`. Its final reply carries
+  `recording_from_ns`, so `clock.txt` is the recording's exact base: `ref_ns 0`,
+  `offset_s -recording_from_ns/1e9`, `drift 1.000000000` and
+  `drift_ppm 0.0`. Every `device_ns` in `ui-index.csv`, `actions.csv` and
+  `input.csv` maps onto a frame by subtracting that base; no flash markers are
+  painted. A missing or zero base, a pulled recording with no frames, or an
+  action instant outside the file's span fails the clock. The capture APK
+  still supplies the `ui-*.xml` dumps and the input broadcasts.
 
   The steps wait on the phone, not on the clock. The service answers a `WAIT`
   broadcast when the screen does one of three things: holds a piece of XML
@@ -457,22 +454,16 @@ first and takes the app's saved proxies with it.
   millisecond apart moved the page not at all, so the tap after them landed on
   a screen that had gone somewhere else.
 
-  That clock is tied to `screen.mp4` by flashing: the service paints the whole
-  screen the one magenta nothing else here is, at instants it records
-  (`clock.csv`), once when the recorder is up and once before it is stopped.
-  `tests/live/harness/clock.py` finds those flashes in the video (decoding at 1×1, a
-  few seconds of it) and fits `video_seconds = offset_s + drift * (device_ns -
-  ref_ns) / 1e9` into `clock.txt`. Measured on a 380 s run: 16 edges fitted to
-  ±4.5 ms across the 308 s between the two bursts. The drift is part of that:
-  43 ppm over 308 s is 13 ms, so a mapping without it would be wrong by more
-  than the target by the end of a run. One flash on its own can sit a few
-  frames away from the line, because a screen changes 60 times a second and the
-  encoder skips frames when it is busy with an animation — which is why the fit,
-  not the worst edge, is what a run reports. The first burst is looked for from the
-  second placed from it, because the recording begins whenever `screenrecord`
-  got going and its last frame can be seconds after the last flash (it only
-  encodes a screen that changes): neither end of the file is a time the phone
-  knows. A run fails when the fit is worse than 10 ms.
+  That clock is tied to `screen.mp4` by the recorder itself: screenstream's
+  final `recording` reply carries `recording_from_ns`, the instant the
+  recording's first frame belongs to, so `clock.txt` is
+  `video_seconds = (device_ns - recording_from_ns) / 1e9` with no fit. Every
+  `device_ns` the capture app wrote maps onto a frame by subtracting that base.
+  The 0.3.0 pin writes a conventional MP4, not a fragmented one, so the run
+  does not claim fast start; it checks that ffprobe can read the pulled file's
+  duration (`the recording is a complete MP4`) and that the clock base places
+  the UI instants inside it. A missing or zero base, a file with no frames, or
+  an action instant outside its span fails the clock.
 
   The XML comes from `capture/` — a second, test-only APK with an
   `AccessibilityService` that writes the screen on demand and once per changed
