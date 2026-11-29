@@ -1649,6 +1649,15 @@ class Driver:
         if not self.keep_app:
             phone.phone("uninstall", self.pkg)
         self.flush_step()
+        # A screenstream run that could not finalise or pull its file is a
+        # failed run even when every step was green: there is nothing to look
+        # at afterwards.
+        if getattr(phone, "screenstream_failed", ""):
+            self.fail(
+                "the screenstream recording is finalised",
+                expected="the provider's recording_file pulled to screen.mp4",
+                actual=phone.screenstream_failed,
+            )
         # Whether every instant the phone wrote down has a place in the recording.
         summary = getattr(phone, "clock_summary", "")
         if summary:

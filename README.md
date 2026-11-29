@@ -331,6 +331,28 @@ first and takes the app's saved proxies with it.
   this run cost" a question with an answer. `PHONE_LIVE_CAPTURE=0` turns the
   recording and the snapshots off for a quick run.
 
+  `PHONE_LIVE_SCREENSTREAM=1` records with the released screenstream 0.3.0
+  instead of `screenrecord`; the default stays `screenrecord`. The APK is
+  `PHONE_SCREENSTREAM_APK` (default
+  `build/screenstream-0.3.0.apk`) and it is pinned by sha256
+  `ec36ea8cb2d90b1796990564b8cdffa7311932b81d97a7e98405c545fd012d01`
+  (`PHONE_SCREENSTREAM_SHA256` overrides the pin only deliberately). A missing
+  file, a different hash or an install whose `versionName` is not
+  `PHONE_SCREENSTREAM_VERSION` (0.3.0) fails the run before anything is
+  recorded; there is no fallback to `screenrecord`. The run installs with
+  `adb install -r`, grants `PROJECT_MEDIA` with `appops set --uid` immediately
+  before the start, starts the activity with
+  `am start -n …/ScreenStreamActivity --ei port 0 --ei scale 2` (the provider's
+  `start` is blocked by the background-activity-launch rule on API 35), and
+  polls `content call --uri content://io.github.mbanucu.screenstream.control
+  --method status` for `state=streaming` for 20 s before it fails with the
+  provider's own reason. It records with `--method record`, and on stop asks
+  `--method recording` for the file, pulls it to `screen.mp4`, calls
+  `--method stop` and puts both app-op modes back to `default`. A pre-existing
+  install is left in place; an install this run made is removed unless
+  `PHONE_SCREENSTREAM_KEEP=1`. The capture APK still supplies the `ui-*.xml`
+  dumps, and flash markers and the clock fit still run for now.
+
   The steps wait on the phone, not on the clock. The service answers a `WAIT`
   broadcast when the screen does one of three things: holds a piece of XML
   (`--es has 'text="OK"'`), stops holding it (`--ez gone true`), changes at all

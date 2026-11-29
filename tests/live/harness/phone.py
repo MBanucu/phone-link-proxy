@@ -34,6 +34,7 @@ captured by ``$(...)`` has trailing newlines removed here too.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -57,6 +58,21 @@ REMOTE_SYSTEM_DUMP = "/sdcard/proxy-app-system.xml"
 REMOTE_SHOT = "/sdcard/proxy-app-shot.xml"
 REMOTE_RECORDING = "/sdcard/proxy-app.mp4"
 TAP_SERVICE = "org.phonelink.proxy"
+
+# screenstream is the opt-in replacement for screenrecord. Its release APK is
+# pinned by hash: a different file is a different program, and the harness
+# refuses to install one it was not written against.
+SCREENSTREAM_PKG = "io.github.mbanucu.screenstream.app"
+SCREENSTREAM_ACTIVITY = "io.github.mbanucu.screenstream.ScreenStreamActivity"
+SCREENSTREAM_CONTROL = "content://io.github.mbanucu.screenstream.control"
+SCREENSTREAM_SHA256 = (
+    "ec36ea8cb2d90b1796990564b8cdffa7311932b81d97a7e98405c545fd012d01"
+)
+SCREENSTREAM_VERSION = "0.3.0"
+
+
+class ScreenStreamError(RuntimeError):
+    """The run asked for screenstream and it could not be installed or started."""
 
 
 @dataclass(frozen=True)
@@ -148,6 +164,47 @@ class Phone:
         self.flash_period = int(self.env.get("PHONE_LIVE_FLASH_PERIOD", "200"))
         self.capture_enabled = self.env.get("PHONE_LIVE_CAPTURE", "1") != "0"
         self.remux_enabled = self.env.get("PHONE_LIVE_REMUX", "1") != "0"
+
+        self.screenstream = self.env.get("PHONE_LIVE_SCREENSTREAM", "0") == "1"
+        self.screenstream_apk = Path(
+            self.env.get("PHONE_SCREENSTREAM_APK")
+            or Path(__file__).resolve().parents[3]
+            / "build"
+            / "screenstream-0.3.0.apk"
+        )
+        self.screenstream_sha256 = (
+            self.env.get("PHONE_SCREENSTREAM_SHA256") or SCREENSTREAM_SHA256
+        ).lower()
+        self.screenstream_version = (
+            self.env.get("PHONE_SCREENSTREAM_VERSION") or SCREENSTREAM_VERSION
+        )
+        self.screenstream_keep = (
+            self.env.get("PHONE_SCREENSTREAM_KEEP", "0") == "1"
+        )
+        try:
+            self.screenstream_timeout = float(
+                self.env.get("PHONE_SCREENSTREAM_TIMEOUT", "20") or 20
+            )
+        except ValueError:
+            self.screenstream_timeout = 20.0
+        try:
+            self.screenstream_interval = float(
+                self.env.get("PHONE_SCREENSTREAM_POLL", "0.5") or 0.5
+            )
+        except ValueError:
+            self.screenstream_interval = 0.5
+        if self.screenstream_interval <= 0:
+            self.screenstream_interval = 0.5
+        self.screenstream_before = False
+        self.screenstream_new = False
+        self.screenstream_touched = False
+        self.screenstream_started = False
+        self.screenstream_streaming = False
+        self.screenstream_recording = False
+        self.screenstream_appops = False
+        self.screenstream_remote = ""
+        self.screenstream_from_ns = 0
+        self.screenstream_failed = ""
 
     # -- adb -----------------------------------------------------------
     def _run(
@@ -818,12 +875,12 @@ class Phone:
         return True
 
     # -- package and activity facts ------------------------------------
-    def package_version(self) -> str | None:
-        text = self.shell("dumpsys", "package", self.pkg)
+    def package_version(self, package: str | None = None) -> str | None:
+        text = self.shell("dumpsys", "package", package or self.pkg)
         for line in text.splitlines():
             match = re.match(r"^.*versionName=(.*)$", line)
             if match is not None:
-                return match.group(1)
+                return match.group(1).strip()
         return None
 
     def activity_records(self) -> int:
@@ -883,6 +940,24 @@ class Phone:
     def start_capture(self, out: TextIO | None = None) -> bool:
         if not self.capture_enabled:
             return False
+        if self.screenstream:
+            self.screenstream_start(out=out)
+            if self.capture_dumps:
+                self.capture_watch(True)
+                self.flash_markers()
+            else:
+                (self.artifacts / ".capturing").write_text("", encoding="utf-8")
+                self.snapshot_thread = threading.Thread(
+                    target=self.ui_snapshots, daemon=True
+                )
+                self.snapshot_thread.start()
+            self.capturing = True
+            print(
+                f"capture: screen.mp4 (screenstream) and ui-*.xml "
+                f"in {self.artifacts}",
+                file=out or sys.stdout,
+            )
+            return True
         self.shell("rm", "-f", REMOTE_RECORDING)
         pid = self.shell(
             "screenrecord --bit-rate 4000000 --time-limit 1800 "
@@ -911,19 +986,203 @@ class Phone:
         )
         return True
 
+    # -- screenstream, the opt-in recorder -----------------------------
+    def _flash_pause(self) -> float:
+        return float(
+            format(self.flash_edges * self.flash_period / 1000.0 + 0.6, ".1f")
+        )
+
+    def _package_installed(self, package: str) -> bool:
+        result = self.shell_result("pm", "path", package)
+        return result.code == 0 and "package:" in result.out
+
+    def screenstream_status(self) -> str:
+        """One ``status`` answer from the control provider."""
+        return self.shell(
+            "content", "call", "--uri", SCREENSTREAM_CONTROL,
+            "--method", "status",
+        )
+
+    def screenstream_wait(self) -> str:
+        """Poll ``status`` until it says streaming, or fail with its answer."""
+        attempts = max(
+            1, int(self.screenstream_timeout / self.screenstream_interval)
+        )
+        last = ""
+        for _ in range(attempts):
+            last = self.screenstream_status()
+            if _bundle_field(last, "state") == "streaming":
+                self.screenstream_streaming = True
+                return last
+            self.sleep(self.screenstream_interval)
+        reason = (
+            _bundle_field(last, "error")
+            or _bundle_field(last, "state")
+            or last.strip()
+            or "no answer"
+        )
+        raise ScreenStreamError(
+            "screenstream did not stream within "
+            f"{self.screenstream_timeout:g} s: {reason}"
+        )
+
+    def screenstream_start(self, out: TextIO | None = None) -> None:
+        """Install the pinned APK, grant the projection, start and record.
+
+        Every step is checked and a failure raises :class:`ScreenStreamError`;
+        there is no fallback to ``screenrecord`` once the switch is on. The
+        teardown in the ``except`` puts back whatever this had already changed.
+        """
+        if not self.screenstream_apk.is_file():
+            raise ScreenStreamError(
+                f"screenstream is on but there is no APK at "
+                f"{self.screenstream_apk}; set PHONE_SCREENSTREAM_APK to "
+                "screenstream-0.3.0.apk"
+            )
+        digest = _sha256(self.screenstream_apk)
+        if digest != self.screenstream_sha256:
+            raise ScreenStreamError(
+                f"screenstream APK {self.screenstream_apk} has sha256 {digest}, "
+                f"the harness pins {self.screenstream_sha256}"
+            )
+        self.screenstream_touched = True
+        try:
+            self.screenstream_before = self._package_installed(SCREENSTREAM_PKG)
+            installed = self.phone(
+                "install", "-r", str(self.screenstream_apk)
+            )
+            if installed.code != 0:
+                raise ScreenStreamError(
+                    "screenstream did not install: "
+                    f"{_result_text(installed)}"
+                )
+            self.screenstream_new = not self.screenstream_before
+            version = self.package_version(SCREENSTREAM_PKG) or ""
+            if version != self.screenstream_version:
+                raise ScreenStreamError(
+                    "screenstream installed as version "
+                    f"{version or 'unknown'}, the harness pins "
+                    f"{self.screenstream_version}"
+                )
+            # The app-op is what makes the projection grant unattended. It is
+            # written immediately before the start, and both modes are put back
+            # in the teardown because --uid writes the uid mode.
+            self.screenstream_appops = True
+            self.shell(
+                "appops", "set", "--uid", SCREENSTREAM_PKG,
+                "PROJECT_MEDIA", "allow",
+            )
+            self.shell(
+                "am", "start", "-n",
+                f"{SCREENSTREAM_PKG}/{SCREENSTREAM_ACTIVITY}",
+                "--ei", "port", "0", "--ei", "scale", "2",
+            )
+            self.screenstream_started = True
+            self.screenstream_wait()
+            recorded = self.shell_result(
+                "content", "call", "--uri", SCREENSTREAM_CONTROL,
+                "--method", "record",
+            )
+            if recorded.code != 0:
+                raise ScreenStreamError(
+                    "screenstream did not start recording: "
+                    f"{_result_text(recorded)}"
+                )
+            self.screenstream_recording = True
+            # The driver only asks whether a recording is running; screenstream
+            # has no screenrecord pid.
+            self.screenrecord_pid = "screenstream"
+            if out is not None:
+                print(
+                    f"capture: screenstream {self.screenstream_version} started",
+                    file=out,
+                )
+        except Exception:
+            self.screenstream_stop(finalise=False)
+            raise
+
+    def screenstream_finalise(self) -> None:
+        """Finalise the recording and pull it to ``screen.mp4``."""
+        reply = self.shell(
+            "content", "call", "--uri", SCREENSTREAM_CONTROL,
+            "--method", "recording",
+        )
+        remote = _bundle_field(reply, "recording_file")
+        from_ns = _bundle_field(reply, "recording_from_ns")
+        if from_ns.isdigit():
+            self.screenstream_from_ns = int(from_ns)
+        self.screenstream_recording = False
+        if not remote:
+            raise ScreenStreamError(
+                "screenstream did not say where the recording is: "
+                f"{reply.strip() or 'no answer'}"
+            )
+        self.screenstream_remote = remote
+        pulled = self.phone(
+            "pull", remote, str(self.artifacts / "screen.mp4")
+        )
+        if pulled.code != 0:
+            raise ScreenStreamError(
+                f"the screenstream recording did not pull: "
+                f"{_result_text(pulled)}"
+            )
+
+    def screenstream_stop(self, *, finalise: bool = True) -> None:
+        """Finalise, stop, restore both app-op modes and remove a new install."""
+        if not self.screenstream_touched:
+            return
+        failure = ""
+        was_recording = self.screenstream_recording
+        if finalise and was_recording:
+            try:
+                self.screenstream_finalise()
+            except ScreenStreamError as error:
+                failure = str(error)
+        try:
+            if (
+                self.screenstream_started
+                or self.screenstream_streaming
+                or was_recording
+            ):
+                self.shell(
+                    "content", "call", "--uri", SCREENSTREAM_CONTROL,
+                    "--method", "stop",
+                )
+        finally:
+            self.screenstream_started = False
+            self.screenstream_streaming = False
+            self.screenstream_recording = False
+            if self.screenstream_appops:
+                # --uid writes the uid mode, so both are reset explicitly.
+                self.shell(
+                    "appops", "set", SCREENSTREAM_PKG, "PROJECT_MEDIA",
+                    "default",
+                )
+                self.shell(
+                    "appops", "set", "--uid", SCREENSTREAM_PKG,
+                    "PROJECT_MEDIA", "default",
+                )
+                self.screenstream_appops = False
+            if self.screenstream_new and not self.screenstream_keep:
+                self.phone("uninstall", SCREENSTREAM_PKG)
+                self.screenstream_new = False
+            self.screenstream_touched = False
+            if self.screenrecord_pid == "screenstream":
+                self.screenrecord_pid = ""
+        if failure:
+            self.screenstream_failed = failure
+            print(f"screenstream: {failure}", file=sys.stderr)
+
     def stop_capture(self) -> None:
+        if self.screenstream:
+            self._stop_screenstream_capture()
+            return
         if not self.capturing:
             return
         self.capturing = False
         if self.screenrecord_pid and self.capture_dumps:
             self.flash_markers()
-            pause = float(
-                format(
-                    self.flash_edges * self.flash_period / 1000.0 + 0.6,
-                    ".1f",
-                )
-            )
-            self.sleep(pause)
+            self.sleep(self._flash_pause())
         if self.capture_dumps:
             self.capture_watch(False)
             self.phone("pull", f"{self.capture_dir}/.", str(self.artifacts) + "/")
@@ -951,6 +1210,35 @@ class Phone:
             recording = self.artifacts / "screen.mp4"
             if self.remux_enabled and recording.is_file():
                 self._remux(recording)
+        self.calibrate_clock()
+
+    def _stop_screenstream_capture(self) -> None:
+        self.capturing = False
+        if self.capture_dumps and self.screenstream_recording:
+            # #94 keeps the flash markers so the existing clock fit still has
+            # both bursts; #95 drops them when the recording has its own base.
+            self.flash_markers()
+            self.sleep(self._flash_pause())
+        self.screenstream_stop()
+        if self.capture_dumps:
+            self.capture_watch(False)
+            self.phone("pull", f"{self.capture_dir}/.", str(self.artifacts) + "/")
+            self.shell("rm", "-rf", self.capture_dir)
+            index = self.artifacts / "index.csv"
+            if index.is_file():
+                os.replace(index, self.artifacts / "ui-index.csv")
+            latest = self.artifacts / "latest.xml"
+            if latest.exists():
+                latest.unlink()
+        marker = self.artifacts / ".capturing"
+        if marker.exists():
+            marker.unlink()
+        if self.snapshot_thread is not None:
+            self.snapshot_thread.join()
+            self.snapshot_thread = None
+        recording = self.artifacts / "screen.mp4"
+        if self.remux_enabled and recording.is_file():
+            self._remux(recording)
         self.calibrate_clock()
 
     def _remux(self, recording: Path) -> None:
@@ -1000,6 +1288,27 @@ class Phone:
             file=out or sys.stdout,
         )
         return fit
+
+
+def _bundle_field(output: str, key: str) -> str:
+    """One ``key=value`` field of a ``content call`` Bundle, or ``""``."""
+    match = re.search(
+        rf"(?<![\w.]){re.escape(key)}=([^,\]\}}]*)", output or ""
+    )
+    return match.group(1).strip() if match is not None else ""
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _result_text(result: Result) -> str:
+    text = (result.out + result.err).strip()
+    return text or f"exit {result.code}"
 
 
 def _data_values(output: str) -> str:
