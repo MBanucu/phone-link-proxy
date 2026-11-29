@@ -434,7 +434,8 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   capture APK stays installed for the UI dumps.
 - `devicetest/` — `PanelTests`, installed into the proxy's process by
   `am instrument`, so a claim about the page is a claim about the view tree.
-- `capture/` — the service the harness reads the screen from.
+- `capture/` — the service the harness reads the screen from, and its raw
+  `events.csv` record of the accessibility events behind those captures.
 - `tests/live/harness/clock.py`, `frames.sh`, `remux.sh`, `pictures.py` — after a
   run: tie the phone clock to the recording, pull stills, make the MP4 seekable,
   and pick the frames that explain a failure.
