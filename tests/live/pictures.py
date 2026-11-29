@@ -7,13 +7,27 @@ with that clock. What it did not do was use them: a person looking at a failure
 had to search the video by hand for the moment a check was decided. This takes
 the failure notes the harness leaves (`failures.csv`: the check, the step, its
 start, the check's instant and the step's end) and pulls the frames worth
-looking at into the run's folder, named after what they show:
+looking at into the run's folder, named after what they show.
+
+A failed check gets a fixed handful, not every action and capture in its step.
+The seven it can have are the step's start and end, the last action at or
+before the check's decision and the first action after it, the first capture
+before the decision (the screen the check looked at) and the first capture
+after it, and the decision instant itself:
 
     frame-<check>-step-start.png
-    frame-<check>-action-3-before.png
-    frame-<check>-capture-7-after.png
-    frame-<check>-check.png
+    frame-<check>-action-3-before.png     # the last action at or before it
+    frame-<check>-input-1-before.png      # typing is an action too
+    frame-<check>-capture-2-after.png     # the screen the check looked at
+    frame-<check>-capture-5-after.png     # the first capture after it
+    frame-<check>-check.png               # the decision instant
     frame-<check>-step-end.png
+
+The number in an action's or capture's name is its place in the step, so it is
+the name the frame had when the whole step was planned: a step that took twenty
+actions still names the one before the check `action-12-before`. That is the
+bound — at most seven frames per failed check, however long the step ran, so one
+failure does not decode the whole recording again.
 
 A frame "before" an action is a fraction of a second earlier, and one "after" a
 capture a fraction later, because the instant an action is stamped is when the
@@ -122,7 +136,7 @@ def by_failure(run: Path, before: float, after: float, duration: float | None):
     # the harness took, so it gets a frame too.
     events += [("input", stamp) for stamp in read_events(run, "input.csv")]
     events.sort(key=lambda item: item[1])
-    captures = read_captures(run)
+    captures = sorted(read_captures(run))
 
     for failure in read_failures(run):
         check = failure["check"]
@@ -131,24 +145,40 @@ def by_failure(run: Path, before: float, after: float, duration: float | None):
         end = int(failure.get("end_ns") or decided)
         if start <= 0:
             start = decided
-        offsets: list[tuple[str, float]] = [("step-start", video_seconds(clock, start))]
+
+        # Rank the step's actions and captures as the whole-step plan did, so a
+        # kept frame keeps the name it has always had, then take only the ones
+        # that bracket the decision.
+        last_action = None
+        next_action = None
         counters: dict[str, int] = {}
         for kind, stamp in events:
             if stamp < start or stamp > end:
                 continue
             counters[kind] = counters.get(kind, 0) + 1
-            offsets.append(
-                (f"{kind}-{counters[kind]}-before",
-                 video_seconds(clock, stamp) - before)
-            )
+            name = f"{kind}-{counters[kind]}-before"
+            if stamp <= decided:
+                last_action = (name, video_seconds(clock, stamp) - before)
+            elif next_action is None:
+                next_action = (name, video_seconds(clock, stamp) - before)
+
+        screen_before = None
+        screen_after = None
         capture = 0
         for stamp in captures:
             if stamp < start or stamp > end:
                 continue
             capture += 1
-            offsets.append(
-                (f"capture-{capture}-after", video_seconds(clock, stamp) + after)
-            )
+            name = f"capture-{capture}-after"
+            if stamp < decided and screen_before is None:
+                screen_before = (name, video_seconds(clock, stamp) + after)
+            elif stamp > decided and screen_after is None:
+                screen_after = (name, video_seconds(clock, stamp) + after)
+
+        offsets: list[tuple[str, float]] = [("step-start", video_seconds(clock, start))]
+        for item in (last_action, next_action, screen_before, screen_after):
+            if item is not None:
+                offsets.append(item)
         offsets.append(("check", video_seconds(clock, decided)))
         offsets.append(("step-end", video_seconds(clock, end)))
         frames = []
