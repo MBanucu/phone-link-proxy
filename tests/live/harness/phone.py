@@ -36,6 +36,7 @@ captured by ``$(...)`` has trailing newlines removed here too.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import os
 import re
@@ -46,7 +47,7 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Sequence, TextIO
 
 if __package__ in (None, ""):
@@ -75,9 +76,9 @@ SCREENSTREAM_PKG = "io.github.mbanucu.screenstream.app"
 SCREENSTREAM_ACTIVITY = "io.github.mbanucu.screenstream.ScreenStreamActivity"
 SCREENSTREAM_CONTROL = "content://io.github.mbanucu.screenstream.control"
 SCREENSTREAM_SHA256 = (
-    "ec36ea8cb2d90b1796990564b8cdffa7311932b81d97a7e98405c545fd012d01"
+    "525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c"
 )
-SCREENSTREAM_VERSION = "0.3.0"
+SCREENSTREAM_VERSION = "0.4.0"
 
 
 class ScreenStreamError(RuntimeError):
@@ -166,7 +167,7 @@ class Phone:
             self.env.get("PHONE_SCREENSTREAM_APK")
             or Path(__file__).resolve().parents[3]
             / "build"
-            / "screenstream-0.3.0.apk"
+            / "screenstream-0.4.0.apk"
         )
         self.screenstream_sha256 = (
             self.env.get("PHONE_SCREENSTREAM_SHA256") or SCREENSTREAM_SHA256
@@ -199,6 +200,8 @@ class Phone:
         self.screenstream_recording = False
         self.screenstream_appops = False
         self.screenstream_remote = ""
+        self.screenstream_sidecar: Path | None = None
+        self.screenstream_frames: list[tuple[int, int, int]] = []
         self.screenstream_from_ns = 0
         self.screenstream_failed = ""
 
@@ -1007,7 +1010,7 @@ class Phone:
             raise ScreenStreamError(
                 f"screenstream is on but there is no APK at "
                 f"{self.screenstream_apk}; set PHONE_SCREENSTREAM_APK to "
-                "screenstream-0.3.0.apk"
+                "screenstream-0.4.0.apk"
             )
         digest = _sha256(self.screenstream_apk)
         if digest != self.screenstream_sha256:
@@ -1018,6 +1021,8 @@ class Phone:
         self.screenstream_touched = True
         self.screenstream_from_ns = 0
         self.screenstream_remote = ""
+        self.screenstream_sidecar = None
+        self.screenstream_frames = []
         self.recording_seconds = None
         try:
             self.screenstream_before = self._package_installed(SCREENSTREAM_PKG)
@@ -1072,7 +1077,7 @@ class Phone:
             raise
 
     def screenstream_finalise(self) -> None:
-        """Finalise the recording and pull it to ``screen.mp4``."""
+        """Finalise the recording, pull it and its frame sidecar to the run."""
         reply = self.shell(
             "content", "call", "--uri", SCREENSTREAM_CONTROL,
             "--method", "recording",
@@ -1096,6 +1101,60 @@ class Phone:
                 f"the screenstream recording did not pull: "
                 f"{_result_text(pulled)}"
             )
+        self._screenstream_sidecar(remote)
+
+    def _screenstream_sidecar(self, remote: str) -> None:
+        """Pull the frame sidecar beside the recording and read its rows.
+
+        The sidecar is the recording with its last ``.mp4`` replaced by
+        ``.frames.csv``; it is what maps a ``device_ns`` to the exact frame.
+        A missing or malformed sidecar is a failure, because there is no
+        honest fallback for "which frame was that".
+        """
+        remote_sidecar = str(PurePosixPath(remote).with_suffix(".frames.csv"))
+        sidecar = self.artifacts / "screen.frames.csv"
+        pulled = self.phone("pull", remote_sidecar, str(sidecar))
+        if pulled.code != 0:
+            raise ScreenStreamError(
+                f"the screenstream frame sidecar did not pull "
+                f"({remote_sidecar}): {_result_text(pulled)}"
+            )
+        try:
+            with sidecar.open(newline="", encoding="utf-8") as handle:
+                reader = csv.reader(handle)
+                header = next(reader)
+                if [field.strip() for field in header] != [
+                    "number",
+                    "pts_ms",
+                    "device_ns",
+                ]:
+                    raise ValueError(
+                        "header is " + ",".join(header) + ", wanted "
+                        "number,pts_ms,device_ns"
+                    )
+                rows = []
+                for row in reader:
+                    if not row or not row[0].strip():
+                        continue
+                    if len(row) != 3:
+                        raise ValueError(
+                            f"row has {len(row)} fields, wanted 3: "
+                            + ",".join(row)
+                        )
+                    rows.append(
+                        (int(row[0]), int(row[1]), int(row[2]))
+                    )
+        except (OSError, StopIteration, ValueError) as error:
+            raise ScreenStreamError(
+                f"the screenstream frame sidecar at {sidecar} is unreadable: "
+                f"{error}"
+            )
+        if not rows:
+            raise ScreenStreamError(
+                f"the screenstream frame sidecar at {sidecar} has no frames"
+            )
+        self.screenstream_sidecar = sidecar
+        self.screenstream_frames = rows
 
     def screenstream_stop(self, *, finalise: bool = True) -> None:
         """Finalise, stop, restore both app-op modes and remove a new install."""

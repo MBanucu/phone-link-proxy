@@ -174,6 +174,89 @@ else
   bad 'every planned instant of a failure at the end is inside the recording' "$plan"
 fi
 
+# A sidecar makes every instant exact: `nearest_frame` picks the row, and the
+# frame is taken at that row's pts. The run is separate so the old clock-mapped
+# plan above stays exactly as it was.
+SIDE=$TMP/side
+mkdir -p "$SIDE"
+cat >"$SIDE/clock.txt" <<'EOF'
+# the phone's clock in the recording
+ref_ns 1000000000
+offset_s 3.000000000
+drift 1.0
+EOF
+cat >"$SIDE/failures.csv" <<'EOF'
+check,step,start_ns,fail_ns,end_ns
+1,plain Save,10000000000,15000000000,30000000000
+EOF
+cat >"$SIDE/actions.csv" <<'EOF'
+start_ns,end_ns,kind,detail
+11000000000,11100000000,tap,720 1600
+14000000000,14100000000,swipe,1300,1200 1300,2200
+25000000000,25100000000,tap,1 2
+EOF
+cat >"$SIDE/input.csv" <<'EOF'
+start_ns,end_ns,kind,what
+16000000000,16100000000,input,text 18099
+EOF
+cat >"$SIDE/ui-index.csv" <<'EOF'
+n,device_ns,wall_ms,trigger
+1,13000000000,1794795270752,change
+2,18000000000,1794795275752,change
+3,25000000000,1794795282752,change
+EOF
+cat >"$SIDE/screen.frames.csv" <<'EOF'
+number,pts_ms,device_ns
+1,11000,12000000000
+2,12900,13200000000
+3,13300,13800000000
+4,14500,15000000000
+5,14700,15200000000
+6,15300,15800000000
+7,17500,18200000000
+8,19000,20000000000
+EOF
+
+nearest=$(python3 - "$SIDE" "$ROOT/tests/live" <<'PY'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[2])
+import pictures
+
+rows = pictures.read_sidecar(Path(sys.argv[1]))
+cases = [
+    (12_000_000_000, 11000),   # on a row
+    (13_500_000_000, 12900),   # a tie takes the earlier row
+    (13_900_000_000, 13300),   # the row after the instant
+    (0, 11000),                # before the first row
+    (25_000_000_000, 19000),   # past the last row takes the last frame
+]
+print(",".join(str(pictures.nearest_frame(rows, ns)) for ns, _ in cases))
+PY
+)
+same "$nearest" "11000,12900,13300,11000,19000" \
+  'the nearest frame is the row at or beside each instant, clamped at the ends'
+
+plan=$(python3 "$PICTURES" --plan "$SIDE" 2>"$TMP/err")
+same "$(printf '%s\n' "$plan" | grep -c .)" 7 'a sidecar run keeps the bounded handful'
+same "$(printf '%s\n' "$plan" | cut -d, -f1 | sort | tr '\n' ' ')" \
+  'frame-1-action-2-before.png frame-1-capture-1-after.png frame-1-capture-2-after.png frame-1-check.png frame-1-input-1-before.png frame-1-step-end.png frame-1-step-start.png ' \
+  'and the #119 names do not change'
+same "$(name frame-1-step-start.png)" 11.000 'the frame is the sidecar row, not a clock estimate'
+same "$(name frame-1-action-2-before.png)" 13.300 'an action before the check uses the row nearest its offset instant'
+same "$(name frame-1-check.png)" 14.500 'the decision instant is the row nearest it'
+same "$(name frame-1-capture-1-after.png)" 12.900 'a capture after it is its own row'
+same "$(name frame-1-input-1-before.png)" 15.300 'typing included'
+same "$(name frame-1-capture-2-after.png)" 17.500 'the first capture after the decision'
+same "$(name frame-1-step-end.png)" 19.000 'an instant past the last row is the last frame'
+
+mv "$SIDE/screen.frames.csv" "$TMP/sidecar"
+plan=$(python3 "$PICTURES" --plan "$SIDE" 2>"$TMP/err")
+same "$(name frame-1-step-start.png)" 12.000 'without a sidecar an older run still maps through clock.txt'
+same "$(name frame-1-check.png)" 17.000 'and keeps the old planning'
+same "$(printf '%s\n' "$plan" | grep -c .)" 7 'still bounded'
+
 # A green run leaves no failures, and that is nothing to pull, not an error.
 cat >"$RUN/failures.csv" <<'EOF'
 check,step,start_ns,fail_ns,end_ns

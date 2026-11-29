@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The recording's length, for the exact screenstream clock.
+"""The recording's length and its first box, for the exact screenstream clock.
 
 screenstream's final recording reply carries ``recording_from_ns``; that base is
 the whole mapping from the phone's clock to the video, so there is no fit to
 make. What the harness still needs from ffprobe is the recording's duration: an
 instant the phone wrote down has to land inside the pulled file, and the run
-claims the file is a complete MP4.
+claims the file plays from its first byte. The 0.4.0 pin writes a fragmented
+MP4, so ``ftyp`` is followed by ``moov`` and the decoder needs no tail.
 
 ffmpeg and ffprobe are looked up as before: ``PHONE_LIVE_FFMPEG`` and
 ``PHONE_LIVE_FFPROBE``, then ``PATH``, then ``/run/current-system/sw/bin``.
@@ -76,6 +77,42 @@ def probe_duration(ffprobe: str, recording: Path) -> str:
         return ""
     lines = done.stdout.splitlines()
     return lines[0] if lines else ""
+
+
+def first_box_after_ftyp(path: Path) -> str:
+    """The first top-level box type after ``ftyp``, or ``""`` if there is none.
+
+    An MP4 that plays from its first byte has ``ftyp``, then ``moov``: the
+    index is up front. A ``moov``-last file puts ``mdat`` there instead, and a
+    player has to read to the tail before it can decode anything.
+    """
+    try:
+        with path.open("rb") as handle:
+            seen_ftyp = False
+            while True:
+                header = handle.read(8)
+                if len(header) < 8:
+                    return ""
+                size = int.from_bytes(header[:4], "big")
+                kind = header[4:8].decode("latin-1", "replace")
+                header_length = 8
+                if size == 1:
+                    extended = handle.read(8)
+                    if len(extended) < 8:
+                        return ""
+                    size = int.from_bytes(extended, "big")
+                    header_length = 16
+                if seen_ftyp:
+                    return kind
+                if kind == "ftyp":
+                    seen_ftyp = True
+                if size < header_length:
+                    return ""
+                if size == 0:
+                    return ""
+                handle.seek(size - header_length, 1)
+    except OSError:
+        return ""
 
 
 def exact_text(recording_from_ns: int) -> str:

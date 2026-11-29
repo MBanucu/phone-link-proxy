@@ -425,11 +425,12 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   `card_name` cards as the last resort.
 - `tests/live/harness/` — how to unlock, capture, tap and wait on the phone, the
   XML reader, the recording's clock and the estimate; the run's tested step
-  library. screenstream 0.3.0 is the only recorder: the methods install the
+  library. screenstream 0.4.0 is the only recorder: the methods install the
   pinned APK (`PHONE_SCREENSTREAM_APK`, sha256 overridable with
   `PHONE_SCREENSTREAM_SHA256`), grant `PROJECT_MEDIA` just before an
   `am start`, poll the control provider for `state=streaming`, and in cleanup
-  pull the recording, stop it and reset both app-op modes to `default`. A run
+  pull the recording and its frame sidecar, stop it and reset both app-op modes
+  to `default`. A run
   that cannot install or start it fails with `ScreenStreamError`; there is no
   `screenrecord` fallback. The final `recording` reply's `recording_from_ns`
   becomes `clock.txt`'s exact base (`ref_ns 0`, 0 ppm); an action instant must
@@ -439,8 +440,8 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
 - `capture/` — the service the harness reads the screen from, and its raw
   `events.csv` record of the accessibility events behind those captures.
 - `tests/live/harness/clock.py`, `frames.sh`, `pictures.py` — after a run: read
-  the recording's length for its clock, pull stills, and pick the frames that
-  explain a failure.
+  the recording's length and first box for its clock, pull stills, and pick the
+  frames that explain a failure from the recording's frame sidecar.
 - `tests/live/harness/eta.py`, `results.py` — during and after: remaining-time
   estimate from `timings.csv`, and the queryable copy of past runs.
 

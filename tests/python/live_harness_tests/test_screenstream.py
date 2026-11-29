@@ -5,12 +5,19 @@ from __future__ import annotations
 import hashlib
 import io
 
+from . import support
 import pictures
 
-from . import support
+from harness import clock as clock_module
 from harness import phone as phone_module
 
-APK = b"screenstream 0.3.0\n"
+APK = b"screenstream 0.4.0\n"
+
+SIDECAR = (
+    "number,pts_ms,device_ns\n"
+    "0,0,1000000000\n"
+    "1,33,1033000000\n"
+)
 
 
 class ScreenStreamTest(support.Case):
@@ -36,6 +43,11 @@ class ScreenStreamTest(support.Case):
         # A live run keeps the capture service for the UI dumps; screenstream
         # only replaces the pixels.
         phone.capture_dumps = True
+        # Pulling the sidecar is part of the finalise, so every started phone
+        # has one; a test that wants it missing deletes this file.
+        (self.sandbox.artifacts / "screen.frames.csv").write_text(
+            SIDECAR, encoding="utf-8"
+        )
         return phone
 
     def commands(self) -> list[str]:
@@ -58,7 +70,7 @@ class ScreenStreamTest(support.Case):
                 {"match": "install -r", "out": "Success\n"},
                 {
                     "match": "dumpsys package io.github.mbanucu.screenstream.app",
-                    "out": "versionName=0.3.0\n",
+                    "out": "versionName=0.4.0\n",
                 },
             ]
         )
@@ -130,6 +142,35 @@ class ScreenStreamTest(support.Case):
         self.contains(str(caught.exception), "no APK", "it says the APK is missing")
         self.same(self.commands(), [], "nothing ran on the phone")
 
+    def test_the_pin_is_0_4_0_and_its_default_apk(self) -> None:
+        self.same(
+            phone_module.SCREENSTREAM_VERSION,
+            "0.4.0",
+            "the harness pins the release with the sidecar",
+        )
+        self.same(
+            phone_module.SCREENSTREAM_SHA256,
+            "525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c",
+            "and its published sha256",
+        )
+        phone = phone_module.Phone(
+            "SERIAL",
+            self.sandbox.artifacts,
+            env=dict(self.sandbox.env),
+            sleep=lambda _seconds: None,
+            now_ms=lambda: 123456,
+        )
+        self.same(
+            phone.screenstream_apk.name,
+            "screenstream-0.4.0.apk",
+            "the default APK is the 0.4.0 one",
+        )
+        self.same(
+            phone.screenstream_apk.parent.name,
+            "build",
+            "under the checkout's build folder",
+        )
+
     def test_a_different_hash_is_refused(self) -> None:
         self.answer(handlers=self.streaming_handlers())
         phone = self.make_phone(sha256="0" * 64)
@@ -163,7 +204,7 @@ class ScreenStreamTest(support.Case):
         with self.assertRaises(phone_module.ScreenStreamError) as caught:
             phone.start_capture(io.StringIO())
         self.contains(str(caught.exception), "0.2.1", "it names what installed")
-        self.contains(str(caught.exception), "0.3.0", "and what was pinned")
+        self.contains(str(caught.exception), "0.4.0", "and what was pinned")
         self.same(
             "PROJECT_MEDIA allow" in "\n".join(self.commands()),
             False,
@@ -398,6 +439,99 @@ class ScreenStreamTest(support.Case):
             "and so does the base",
         )
 
+    def test_the_sidecar_is_pulled_beside_the_recording(self) -> None:
+        remote = (
+            "/sdcard/Android/data/io.github.mbanucu.screenstream.app/files/"
+            "screen-20260101-120000.mp4"
+        )
+        self.answer(
+            handlers=[
+                {
+                    "match": "--method recording",
+                    "out": f"Result: Bundle[{{recording_file={remote}, "
+                    "recording_from_ns=1000000000}]\n",
+                },
+            ]
+        )
+        phone = self.make_phone()
+        phone.screenstream_finalise()
+        pulls = [
+            " ".join(argv) for argv in self.adb() if "pull" in argv
+        ]
+        sidecar = remote.replace(".mp4", ".frames.csv")
+        self.contains(
+            "\n".join(pulls),
+            f"pull {sidecar} {self.sandbox.artifacts / 'screen.frames.csv'}",
+            "the sidecar is the recording with its last suffix replaced",
+        )
+        self.same(
+            phone.screenstream_sidecar,
+            self.sandbox.artifacts / "screen.frames.csv",
+            "and lands next to the recording",
+        )
+        self.same(
+            phone.screenstream_frames,
+            [(0, 0, 1_000_000_000), (1, 33, 1_033_000_000)],
+            "the rows are parsed and kept",
+        )
+
+    def test_a_missing_sidecar_fails_the_finalise(self) -> None:
+        self.answer(
+            handlers=[
+                {
+                    "match": "--method recording",
+                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+                    "recording_from_ns=1000000000}]\n",
+                },
+                {
+                    "match": "pull /sdcard/stream.frames.csv",
+                    "out": "",
+                    "err": "adb: error: failed to stat remote object\n",
+                    "code": 1,
+                },
+            ]
+        )
+        phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.frames.csv").unlink()
+        with self.assertRaises(phone_module.ScreenStreamError) as caught:
+            phone.screenstream_finalise()
+        self.contains(
+            str(caught.exception),
+            "frame sidecar did not pull",
+            "a missing sidecar is a ScreenStreamError",
+        )
+        self.contains(
+            str(caught.exception),
+            "/sdcard/stream.frames.csv",
+            "and names the remote path it asked for",
+        )
+        self.same(phone.screenstream_frames, [], "no rows are invented")
+
+    def test_an_unreadable_sidecar_fails_the_finalise(self) -> None:
+        self.answer(
+            handlers=[
+                {
+                    "match": "--method recording",
+                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+                    "recording_from_ns=1000000000}]\n",
+                },
+            ]
+        )
+        phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.frames.csv").write_text(
+            "frame,time\n1,0\n", encoding="utf-8"
+        )
+        with self.assertRaises(phone_module.ScreenStreamError) as caught:
+            phone.screenstream_finalise()
+        self.contains(
+            str(caught.exception),
+            "sidecar",
+            "a sidecar without the contract columns is not read",
+        )
+        self.contains(
+            str(caught.exception), "unreadable", "and says it is unreadable"
+        )
+
     def test_stop_without_a_start_touches_nothing(self) -> None:
         self.answer(handlers=self.streaming_handlers())
         phone = self.make_phone()
@@ -581,4 +715,65 @@ class ScreenStreamTest(support.Case):
             "org.phonelink.capture.FLASH" in commands,
             False,
             "and no flash markers are painted",
+        )
+
+
+class RecordingBoxTest(support.Case):
+    """The recording's first box: a fragmented file plays from byte 0."""
+
+    def box(self, kind: bytes, payload: bytes = b"", *, large: bool = False) -> bytes:
+        if large:
+            return (
+                b"\x00\x00\x00\x01"
+                + kind
+                + (len(payload) + 16).to_bytes(8, "big")
+                + payload
+            )
+        return (len(payload) + 8).to_bytes(4, "big") + kind + payload
+
+    def test_a_fragmented_file_has_moov_after_ftyp(self) -> None:
+        fragmented = (
+            self.box(b"ftyp", b"isom\x00\x00\x02\x00isomiso2avc1mp41")
+            + self.box(b"moov", b"\x00" * 16)
+            + self.box(b"moof", b"\x00" * 8)
+            + self.box(b"mdat", b"\x00" * 8)
+        )
+        path = self.sandbox.write_bytes("fragmented.mp4", fragmented)
+        self.same(
+            clock_module.first_box_after_ftyp(path),
+            "moov",
+            "the index comes before the media data",
+        )
+
+    def test_a_64_bit_box_size_is_skipped(self) -> None:
+        fragmented = (
+            self.box(b"ftyp", b"isom", large=True)
+            + self.box(b"moov", b"", large=True)
+            + self.box(b"mdat", b"\x00" * 8)
+        )
+        path = self.sandbox.write_bytes("large.mp4", fragmented)
+        self.same(
+            clock_module.first_box_after_ftyp(path),
+            "moov",
+            "a largesize of 1 is read as an eight-byte size",
+        )
+
+    def test_a_moov_last_file_does_not_play_from_its_first_byte(self) -> None:
+        moov_last = (
+            self.box(b"ftyp", b"isom")
+            + self.box(b"mdat", b"\x00" * 32)
+            + self.box(b"moov", b"\x00" * 16)
+        )
+        path = self.sandbox.write_bytes("moov-last.mp4", moov_last)
+        self.same(
+            clock_module.first_box_after_ftyp(path),
+            "mdat",
+            "the media data comes first and the index is at the tail",
+        )
+        self.same(
+            clock_module.first_box_after_ftyp(
+                self.sandbox.root / "not-there.mp4"
+            ),
+            "",
+            "an unreadable file has no first box",
         )
