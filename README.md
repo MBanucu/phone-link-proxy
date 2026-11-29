@@ -339,15 +339,18 @@ first and takes the app's saved proxies with it.
   If a run also uses screenstream's optional UI event stream
   (MBanucu/screenstream#31), the two records are independent: `events.csv` stays
   the capture app's raw accessibility record, and screenstream's stream is not
-  a prerequisite for it. Both stamp on the same elapsed clock, so their stamps
-  can be compared, but neither file is derived from the other.
+  a prerequisite for it. Both services stamp their receipt/snapshot rows on the
+  same elapsed clock, so those stamps can be compared; each one's own event
+  times are uptime, like `event_time_ms` here. Neither file is derived from the
+  other. `docs/capture-architecture.md` has the service split.
   `tests/live/frames.sh result-live/<run>/screen.mp4 0:42 95.5` writes a still
   per moment; it needs ffmpeg on the host. `checks.csv` is the run's verdicts as
   a list: one row per check with the step, the harness file and line that asked
   it, the function it was asked from, when the laptop decided it and the claim —
   and a failure prints by itself what happened just before it (the previous
-  check, the phone's clock, its last three actions and two captures), so a red
-  line is a place to look rather than a place to start searching. Each step's
+  check, the phone's clock, its last three actions, two captures and two raw
+  events), so a red line is a place to look rather than a place to start
+  searching. Each step's
   duration and pass/fail
   counts are appended to `result-live/timings.csv`, one row per step plus a
   `TOTAL` row: the file is never rewritten, which is what makes "how long does

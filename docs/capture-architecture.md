@@ -2,9 +2,10 @@
 
 **Decision:** keep two test-only services. `capture/` stays the accessibility
 and input service — XML snapshots, gestures, `WAIT`/`SEQUENCE` — and
-screenstream stays the pixel source on the #96 path. Add the event record to
-`capture/` in [#97](https://github.com/MBanucu/phone-link-proxy/issues/97); add
-a UI socket there only if a consumer needs the screen while a step runs. Do not
+screenstream stays the pixel source on the #96 path. The event record lives in
+`capture/` as `events.csv`
+([#97](https://github.com/MBanucu/phone-link-proxy/issues/97)); add a UI socket
+there only if a consumer needs the screen while a step runs. Do not
 embed screenstream in the capture app and do not add a `screenstream-ui` module.
 
 This records the answer to
@@ -38,7 +39,7 @@ the app that owns input, and its gesture set is narrower.
 
 | Option | What it buys | What it costs | Accessibility boundary |
 |---|---|---|---|
-| **(a) Two apps; UI/events in `capture/`** | No new package, port or build dependency. The XML and `SEQUENCE` contracts are unchanged. | The run still installs and removes two test APKs; [#97](https://github.com/MBanucu/phone-link-proxy/issues/97) adds the event file, and a socket only if asked for. | One grant, to `capture/`, test-only. screenstream stays pixels-only. |
+| **(a) Two apps; UI/events in `capture/`** | No new package, port or build dependency. The XML and `SEQUENCE` contracts are unchanged. | The run still installs and removes two test APKs; `events.csv` is the event file ([#97](https://github.com/MBanucu/phone-link-proxy/issues/97)), and a socket exists only if asked for. | One grant, to `capture/`, test-only. screenstream stays pixels-only. |
 | (b) `capture/` as the single e2e app, screenstream embedded | One install and one lifecycle for pixels + UI + input. | Vendoring or an AAR plus a build dependency and a pinned version; a test app carrying both MediaProjection and accessibility; a fork of the pixel path that must track screenstream. | One app, but both an accessibility and a projection grant on it. Still test-only, but broader than today. |
 | (c) Optional `screenstream-ui` module beside the pixel app | A supported home for the UI stream, if one did not exist. | In 0.3.0 the UI service is already inside screenstream, so the module has no separate job. Enabling it adds a second accessibility service beside `capture/`; replacing `capture/` loses the scroll ops and `WAIT`/`SEQUENCE` behaviour. Two apps and a second port/lifecycle remain. | A second accessibility grant unless `capture/` is dropped, which it cannot be yet. |
 
@@ -70,7 +71,7 @@ record can be placed on one line:
 
 - `capture/`: `index.csv` (`device_ns`), `actions.csv` (`start_ns`, `end_ns`)
   and `clock.csv` are elapsed realtime; the harness's `input.csv` brackets the
-  same clock with its two readings. The #97 event row also carries
+  same clock with its two readings. The `events.csv` row (#97) also carries
   `event_time_ms` from `AccessibilityEvent.getEventTime()`, which is
   `uptimeMillis` and **excludes deep sleep**; record both and never treat their
   difference as a constant.
