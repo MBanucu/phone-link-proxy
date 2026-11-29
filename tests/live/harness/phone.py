@@ -10,7 +10,9 @@ The shell's observable conventions are kept:
 
 * ``ARTIFACTS`` is the run folder; ``input.csv`` gets ``start_ns,end_ns,kind,
   what`` rows, ``ui-index.csv`` gets one row per snapshot, and a directory
-  named ``.dump`` in it is the lock shared with a snapshot loop.
+  named ``.dump`` in it is the lock shared with a snapshot loop. The capture
+  service's ``events.csv`` is pulled with the snapshots and kept under that
+  name (``index.csv`` is renamed to ``ui-index.csv``).
 * A capture service broadcast is preferred over ``input`` while its service
   is up. ``input`` cannot say when it landed, so its row carries the two
   ``/proc/uptime`` readings around it, in nanoseconds.
@@ -1185,6 +1187,10 @@ class Phone:
             self.sleep(self._flash_pause())
         if self.capture_dumps:
             self.capture_watch(False)
+            # The directory is the list: ui-*.xml, index.csv, actions.csv,
+            # clock.csv and the raw events.csv all come across in one pull; the
+            # service has flushed events.csv before the watch-off broadcast
+            # returned. The phone's copy goes, index.csv is renamed below.
             self.phone("pull", f"{self.capture_dir}/.", str(self.artifacts) + "/")
             self.shell("rm", "-rf", self.capture_dir)
             index = self.artifacts / "index.csv"

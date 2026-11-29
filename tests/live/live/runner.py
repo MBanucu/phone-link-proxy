@@ -729,6 +729,11 @@ class Driver:
             .replace("\r", "")
             .splitlines()
         )
+        events = "|".join(
+            phone.shell("tail", "-n", "2", f"{self.capture_dir}/events.csv")
+            .replace("\r", "")
+            .splitlines()
+        )
         if self.last_check:
             print(f"  previous check: {self.last_check}", file=self.out)
         if clock:
@@ -744,6 +749,8 @@ class Driver:
             print(f"  last actions:  {actions}", file=self.out)
         if captures:
             print(f"  last captures: {captures}", file=self.out)
+        if events:
+            print(f"  last events:   {events}", file=self.out)
 
     # -- step timing and settings -------------------------------------
 

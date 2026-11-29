@@ -318,13 +318,39 @@ first and takes the app's saved proxies with it.
   differently leaves a different number.
   With `PHONE_LIVE_DUMPS=uiautomator` the same files come from polling, and the
   trigger column says `poll`.
+  `events.csv` is the raw side of those captures: one row per received
+  `AccessibilityEvent` (or per run of identical ones, with `repeat`), columns
+  `device_ns,event_time_ms,type,package,class,content_change_types,window_id,repeat,capture`.
+  `type` is Android's name (`TYPE_WINDOW_STATE_CHANGED`, `TYPE_VIEW_SCROLLED`,
+  ...). `device_ns` is the receipt on `elapsedRealtimeNanos()` — the same clock
+  as `ui-index.csv`, `actions.csv` and the video fit — while `event_time_ms` is
+  the event's own `getEventTime()`, on the uptime clock, which stops in deep
+  sleep; they are equal for a run that never sleeps and differ by the sleep
+  afterwards. Compare `event_time_ms` only with other uptime readings, and map
+  `device_ns` through `clock.txt` for the video. The `capture` column joins to
+  `ui-index.csv`'s `n`: the event that ended a burst names the capture it
+  caused, the earlier events in the same burst say `coalesced`, and a capture
+  the harness asked for claims no event (its whole burst is `coalesced`). A
+  scroll storm is folded — identical consecutive events become one row with
+  `repeat` — and the writer's bounded queue drops rather than blocks the
+  accessibility thread; a `dropped` count is logged when that happens.
+  `events.csv` is pulled as it is (it is not renamed like `index.csv`) and is
+  removed with the rest of the capture directory.
+  If a run also uses screenstream's optional UI event stream
+  (MBanucu/screenstream#31), the two records are independent: `events.csv` stays
+  the capture app's raw accessibility record, and screenstream's stream is not
+  a prerequisite for it. Both services stamp their receipt/snapshot rows on the
+  same elapsed clock, so those stamps can be compared; each one's own event
+  times are uptime, like `event_time_ms` here. Neither file is derived from the
+  other. `docs/capture-architecture.md` has the service split.
   `tests/live/frames.sh result-live/<run>/screen.mp4 0:42 95.5` writes a still
   per moment; it needs ffmpeg on the host. `checks.csv` is the run's verdicts as
   a list: one row per check with the step, the harness file and line that asked
   it, the function it was asked from, when the laptop decided it and the claim —
   and a failure prints by itself what happened just before it (the previous
-  check, the phone's clock, its last three actions and two captures), so a red
-  line is a place to look rather than a place to start searching. Each step's
+  check, the phone's clock, its last three actions, two captures and two raw
+  events), so a red line is a place to look rather than a place to start
+  searching. Each step's
   duration and pass/fail
   counts are appended to `result-live/timings.csv`, one row per step plus a
   `TOTAL` row: the file is never rewritten, which is what makes "how long does

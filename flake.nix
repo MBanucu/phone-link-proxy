@@ -57,6 +57,17 @@
             touch $out
           '';
 
+          # The capture app's raw-event record is Android-free too: the CSV row,
+          # the capture join, the coalescing and the drop cap without a phone.
+          capture-unit =
+            pkgs.runCommand "phone-link-proxy-capture-unit" { nativeBuildInputs = [ pkgs.jdk17 ]; }
+              ''
+                export HOME=$TMPDIR
+                JAVAC=${pkgs.jdk17}/bin/javac JAVA=${pkgs.jdk17}/bin/java \
+                  bash ${self.outPath}/tests/capture.test.sh
+                touch $out
+              '';
+
           # The harness's own tools, which need no phone: the CSV history
           # importer and the planner that picks a failed check's frames. The
           # estimate's suite moved to the Python harness-python check when

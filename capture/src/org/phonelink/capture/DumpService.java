@@ -61,6 +61,10 @@ import java.util.Locale;
  * <pre>
  * ui-NNNNN.xml   the screen, one per capture (+ latest.xml, the last one)
  * index.csv      n, device_ns, wall_ms, trigger
+ * events.csv     device_ns, event_time_ms, type, package, class,
+ *                content_change_types, window_id, repeat, capture — the raw
+ *                accessibility events, one row per event (or a coalesced run),
+ *                with the capture it caused or `coalesced`
  * actions.csv    start_ns, end_ns, kind, detail — one per touch or key
  * clock.csv      device_ns, wall_ms, on|off — one per flash edge
  * </pre>
@@ -94,6 +98,12 @@ public final class DumpService extends AccessibilityService {
 
     private File dir;
     private int index;
+    /**
+     * The raw events. It has a writer thread of its own so
+     * {@link #onAccessibilityEvent} only stamps and queues a row; the file is
+     * drained before the harness pulls the run.
+     */
+    private EventLog events;
     private volatile boolean watching;
     private View flash;
     /** The one broadcast parked until the screen says what it is waiting for. */
@@ -121,6 +131,11 @@ public final class DumpService extends AccessibilityService {
         instance = this;
         dir = getExternalFilesDir(null);
         index = lastName(dir);
+        EventLog old = events;
+        events = dir == null ? null : new EventLog(new File(dir, "events.csv"));
+        if (old != null) {
+            old.close();
+        }
         Log.i(TAG, "capturing into " + dir + " from " + index);
     }
 
@@ -154,6 +169,11 @@ public final class DumpService extends AccessibilityService {
     public void onDestroy() {
         instance = null;
         finish(2);
+        EventLog log = events;
+        events = null;
+        if (log != null) {
+            log.close();
+        }
         handler.removeCallbacksAndMessages(null);
         removeFlash();
         if (sequenceThread != null) {
@@ -165,9 +185,19 @@ public final class DumpService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // Before anything else: a sequence waiting on the screen is woken by
-        // this, whether or not the screen is being recorded.
+        // The receipt is stamped before anything else: the event itself is the
+        // record, and the elapsed clock is the one the captures and the video
+        // are on. getEventTime() below is the uptime clock and is kept as the
+        // Android event's own answer, not converted.
+        long received = SystemClock.elapsedRealtimeNanos();
         noteScreenEvent();
+        EventLog log = events;
+        if (log != null) {
+            log.add(received, event.getEventTime(),
+                    AccessibilityEvent.eventTypeToString(event.getEventType()),
+                    name(event.getPackageName()), name(event.getClassName()),
+                    event.getContentChangeTypes(), event.getWindowId());
+        }
         // A waiter watches even when the record is off: it is waiting for the
         // screen to say something, and the screen is the only thing that can.
         Waiter parked = waiter;
@@ -189,6 +219,10 @@ public final class DumpService extends AccessibilityService {
         // Nothing to interrupt: a capture is a read of one tree.
     }
 
+    private static String name(CharSequence value) {
+        return value == null ? "" : value.toString();
+    }
+
     /** Whether changed screens are being recorded by themselves. */
     boolean watching() {
         return watching;
@@ -204,6 +238,30 @@ public final class DumpService extends AccessibilityService {
     boolean requestCapture(String why) {
         handler.removeCallbacks(pending);
         return capture(why);
+    }
+
+    /**
+     * Finish events.csv for the pull that follows a stop: whatever is pending
+     * is written as {@code coalesced}, and the writer is given a moment to
+     * reach the file. The broadcast that turns watching off calls this, so the
+     * file is complete when {@code am} returns and the harness pulls.
+     */
+    void flushEvents() {
+        EventLog log = events;
+        if (log == null) {
+            return;
+        }
+        log.flushPending();
+        if (!log.flush(2_000)) {
+            Log.w(TAG, "events.csv is still being written");
+        }
+        if (log.failure() != null) {
+            Log.w(TAG, "cannot write events.csv", log.failure());
+        }
+        if (log.dropped() > 0) {
+            Log.w(TAG, "events.csv dropped " + log.dropped()
+                    + " rows rather than block the screen");
+        }
     }
 
     //
@@ -694,6 +752,12 @@ public final class DumpService extends AccessibilityService {
             }
             append(new File(dir, "index.csv"), "n,device_ns,wall_ms,trigger\n",
                     String.format(Locale.ROOT, "%d,%d,%d,%s%n", index, now, wall, why));
+            // The burst that ended at this capture is closed here, after the
+            // index row it joins to exists.
+            EventLog log = events;
+            if (log != null) {
+                log.capture(index, "change".equals(why));
+            }
         }
         // Every capture is the chance a parked broadcast was waiting for: the
         // screen it was told to watch for is the one just written.

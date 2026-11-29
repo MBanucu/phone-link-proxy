@@ -64,6 +64,11 @@ public final class DumpReceiver extends BroadcastReceiver {
                 boolean watch = intent.getBooleanExtra("watch", true);
                 service.setWatching(watch);
                 service.requestCapture(watch ? "watch" : "unwatch");
+                if (!watch) {
+                    // The harness pulls the moment this returns: the raw
+                    // events have to be on disk by then, not still queued.
+                    service.flushEvents();
+                }
                 break;
             }
             case "org.phonelink.capture.DUMP":
