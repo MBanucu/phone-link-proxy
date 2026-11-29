@@ -350,8 +350,16 @@ first and takes the app's saved proxies with it.
   `--method recording` for the file, pulls it to `screen.mp4`, calls
   `--method stop` and puts both app-op modes back to `default`. A pre-existing
   install is left in place; an install this run made is removed unless
-  `PHONE_SCREENSTREAM_KEEP=1`. The capture APK still supplies the `ui-*.xml`
-  dumps, and flash markers and the clock fit still run for now.
+  `PHONE_SCREENSTREAM_KEEP=1`. Its final reply also carries
+  `recording_from_ns`, so in this mode `clock.txt` is the recording's exact
+  base rather than a flash fit: `ref_ns 0`, `offset_s
+  -recording_from_ns/1e9`, `drift 1.000000000` and `drift_ppm 0.0`. Every
+  `device_ns` in `ui-index.csv`, `actions.csv` and `input.csv` maps onto a
+  frame by subtracting that base; no flash markers are painted. A missing or
+  zero base, a pulled recording with no frames, or an action instant outside
+  the file's span fails the clock instead of falling back to a fit. The
+  capture APK still supplies the `ui-*.xml` dumps,
+  and the default `screenrecord` path, flashes and fit are unchanged.
 
   The steps wait on the phone, not on the clock. The service answers a `WAIT`
   broadcast when the screen does one of three things: holds a piece of XML

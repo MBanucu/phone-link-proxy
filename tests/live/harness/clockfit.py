@@ -279,11 +279,10 @@ def drift_ppm(fit: Fit) -> float:
     return float(_fixed((fit.drift - 1.0) * 1e6, 1))
 
 
-def clock_text(fit: Fit) -> str:
-    """The exact ``clock.txt`` the shell wrote."""
+def _text(fit: Fit, header: str) -> str:
     return (
-        f"# the phone's clock in the recording, from {fit.edges} flashed edges\n"
-        "# video_seconds = offset_s + drift * (device_ns - ref_ns) / 1e9\n"
+        header
+        + "# video_seconds = offset_s + drift * (device_ns - ref_ns) / 1e9\n"
         f"ref_ns {fit.ref_ns}\n"
         f"offset_s {_fixed(fit.offset_s, 9)}\n"
         f"drift {_fixed(fit.drift, 9)}\n"
@@ -291,6 +290,41 @@ def clock_text(fit: Fit) -> str:
         f"worst_edge_ms {_fixed(fit.worst_edge_ms, 1)}\n"
         f"fit_ms {_fixed(fit.fit_ms, 1)}\n"
         f"edges {fit.edges}\n"
+    )
+
+
+def clock_text(fit: Fit) -> str:
+    """The exact ``clock.txt`` the shell wrote."""
+    return _text(
+        fit,
+        f"# the phone's clock in the recording, from {fit.edges} flashed edges\n",
+    )
+
+
+def exact_fit(recording_from_ns: int) -> Fit:
+    """The exact mapping screenstream's ``recording_from_ns`` gives.
+
+    A frame's device time is ``recording_from_ns + pts * 1e9 / timescale``, so
+    with ``ref_ns 0`` the line is one subtraction: ``offset`` is minus the
+    file's zero and the scale is exactly 1. No flash fit is involved, and the
+    zero drift is 0.0 ppm rather than a fitted slope.
+    """
+    return Fit(
+        ref_ns=0,
+        offset_s=float(_fixed(-recording_from_ns / 1e9, 9)),
+        drift=1.0,
+        worst_edge_ms=0.0,
+        fit_ms=0.0,
+        edges=0,
+    )
+
+
+def exact_text(recording_from_ns: int) -> str:
+    """``clock.txt`` from screenstream's base, in the fitted file's shape."""
+    return _text(
+        exact_fit(recording_from_ns),
+        "# the phone's clock in the recording, from screenstream's "
+        "recording_from_ns\n",
     )
 
 

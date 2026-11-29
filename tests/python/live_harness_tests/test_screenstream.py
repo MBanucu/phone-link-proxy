@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 
+import pictures
+
 from . import support
 from harness import phone as phone_module
 
@@ -360,6 +362,203 @@ class ScreenStreamTest(support.Case):
     def test_stop_without_a_start_touches_nothing(self) -> None:
         self.answer(handlers=self.streaming_handlers())
         phone = self.make_phone()
-        phone.capture_dumps = False
         phone.stop_capture()
         self.same(self.commands(), [], "an untouched run has nothing to undo")
+        self.false(phone.clock_failed, "and no clock is invented")
+
+    def test_capture_off_does_not_fail_a_screenstream_clock(self) -> None:
+        phone = self.make_phone()
+        phone.capture_enabled = False
+        self.false(phone.start_capture(io.StringIO()), "capture is off")
+        phone.stop_capture()
+        self.same(self.commands(), [], "nothing runs on the phone")
+        self.false(phone.clock_failed, "and there is no clock to fail")
+
+    # -- the clock #95 writes from recording_from_ns --------------------
+
+    def started_phone(
+        self,
+        reply: str,
+        *,
+        duration: float = 10.0,
+        recording: bool = True,
+        known_ns: int | None = None,
+    ):
+        self.sandbox.install_ffmpeg([], duration=duration)
+        if known_ns is not None:
+            self.sandbox.write(
+                "result/actions.csv",
+                "start_ns,end_ns,kind,detail\n"
+                f"{known_ns},{known_ns + 1000000},tap,x\n",
+            )
+        self.answer(
+            handlers=[
+                {"match": "--method recording", "out": reply},
+                *self.streaming_handlers(),
+            ]
+        )
+        phone = self.make_phone()
+        phone.remux_enabled = False
+        if recording:
+            (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
+        self.true(phone.start_capture(io.StringIO()), "started")
+        return phone
+
+    def test_the_clock_is_the_recording_base_with_no_drift(self) -> None:
+        phone = self.started_phone(
+            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+            "recording_from_ns=1500000000}]\n",
+            known_ns=1_750_000_000,
+        )
+        phone.stop_capture()
+        self.false(phone.clock_failed, "the exact base is not a failed clock")
+        self.same(
+            self.text(self.sandbox.artifacts / "clock.txt"),
+            "# the phone's clock in the recording, from screenstream's "
+            "recording_from_ns\n"
+            "# video_seconds = offset_s + drift * (device_ns - ref_ns) / 1e9\n"
+            "ref_ns 0\n"
+            "offset_s -1.500000000\n"
+            "drift 1.000000000\n"
+            "drift_ppm 0.0\n"
+            "worst_edge_ms 0.0\n"
+            "fit_ms 0.0\n"
+            "edges 0\n",
+            "clock.txt is the exact, zero-drift mapping",
+        )
+        clock = pictures.read_clock(self.sandbox.artifacts)
+        self.same(clock, (0.0, -1.5, 1.0), "the consumers read ref, offset, scale")
+        self.same(
+            round(pictures.video_seconds(clock, 1_750_000_000), 9),
+            0.25,
+            "a device_ns lands on a frame by subtraction",
+        )
+        self.contains(
+            phone.clock_summary, "1500000000", "the summary names the base"
+        )
+        self.contains(
+            phone.clock_summary,
+            "+0.250 s",
+            "and a known action instant inside the recording",
+        )
+        self.same(phone.clock_fit, "0.0", "the fit claim is an exact zero")
+        commands = "\n".join(self.commands())
+        self.same("FLASH" in commands, False, "no flash markers are painted")
+        self.same(
+            (self.sandbox.artifacts / "clock.csv").exists(),
+            False,
+            "and no flash edges are written",
+        )
+
+    def test_a_missing_recording_from_ns_fails_the_clock(self) -> None:
+        phone = self.started_phone(
+            "Result: Bundle[{recording_file=/sdcard/stream.mp4}]\n"
+        )
+        phone.stop_capture()
+        self.true(phone.clock_failed, "a missing base is a failed clock")
+        self.contains(
+            phone.clock_error,
+            "recording_from_ns",
+            "the failure names the missing field",
+        )
+        self.same(
+            (self.sandbox.artifacts / "clock.txt").exists(),
+            False,
+            "no clock.txt is invented from a fit",
+        )
+
+    def test_a_zero_recording_from_ns_fails_the_clock(self) -> None:
+        phone = self.started_phone(
+            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+            "recording_from_ns=0}]\n"
+        )
+        phone.stop_capture()
+        self.true(phone.clock_failed, "zero is no base")
+        self.contains(
+            phone.clock_error, "recording_from_ns", "and says which field"
+        )
+        self.same(
+            (self.sandbox.artifacts / "clock.txt").exists(),
+            False,
+            "no clock.txt is written",
+        )
+
+    def test_a_recording_with_no_frames_fails_the_clock(self) -> None:
+        phone = self.started_phone(
+            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+            "recording_from_ns=1000000000}]\n",
+            duration=0.0,
+        )
+        phone.stop_capture()
+        self.true(phone.clock_failed, "an empty recording is a failed clock")
+        self.contains(phone.clock_error, "no frames", "and says why")
+        self.same(
+            (self.sandbox.artifacts / "clock.txt").exists(),
+            False,
+            "no clock.txt is written",
+        )
+
+    def test_a_base_that_does_not_reach_an_action_fails_the_clock(self) -> None:
+        phone = self.started_phone(
+            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+            "recording_from_ns=3000000000}]\n",
+            duration=0.25,
+            known_ns=3_500_000_000,
+        )
+        phone.stop_capture()
+        self.true(phone.clock_failed, "a base past the action is a failed clock")
+        self.contains(
+            phone.clock_error,
+            "do not contain",
+            "the failure names the span and the instant",
+        )
+        self.same(
+            (self.sandbox.artifacts / "clock.txt").exists(),
+            False,
+            "no clock.txt is written",
+        )
+
+    def test_a_missing_recording_file_fails_the_clock(self) -> None:
+        phone = self.started_phone(
+            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
+            "recording_from_ns=1000000000}]\n",
+            recording=False,
+        )
+        phone.stop_capture()
+        self.true(phone.clock_failed, "no pulled file is a failed clock")
+        self.contains(phone.clock_error, "no frames", "and says why")
+
+    def test_the_default_path_still_uses_screenrecord_and_flashes(self) -> None:
+        env = dict(self.sandbox.env)
+        env["PHONE_LIVE_CAPTURE"] = "1"
+        phone = phone_module.Phone(
+            "SERIAL",
+            self.sandbox.artifacts,
+            env=env,
+            sleep=lambda _seconds: None,
+            now_ms=lambda: 123456,
+        )
+        phone.capture_dumps = True
+        self.sandbox.answer_adb(
+            [
+                {"match": "screenrecord", "out": "4242\n"},
+                {"match": "org.phonelink.capture.FLASH", "out": "result=0\n"},
+            ]
+        )
+        self.true(phone.start_capture(io.StringIO()), "the default started")
+        commands = "\n".join(self.commands())
+        self.contains(
+            commands,
+            "screenrecord --bit-rate 4000000 --time-limit 1800",
+            "the default recorder is unchanged",
+        )
+        self.contains(
+            commands,
+            "org.phonelink.capture.FLASH",
+            "and the flashes are still painted",
+        )
+        self.same(
+            "content call" in commands,
+            False,
+            "the screenstream provider is not involved",
+        )

@@ -1676,8 +1676,10 @@ class Driver:
         elif getattr(phone, "clock_failed", False):
             self.fail(
                 "the recording and the phone share a clock",
-                expected="a fitted clock from the flashes",
-                actual="the flashes could not be fitted to the recording",
+                expected="a fitted clock from the flashes, or screenstream's "
+                "recording_from_ns",
+                actual=getattr(phone, "clock_error", "")
+                or "the flashes could not be fitted to the recording",
             )
         # The recording is an artifact for a person as well as for the clock fit.
         if getattr(phone, "remuxed", False):
