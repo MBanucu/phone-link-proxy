@@ -55,9 +55,9 @@ redundant.
 
 The default run builds and installs `phone-link-proxy-test.apk`, `capture.apk`
 and `devicetest.apk`; screenstream is not on that path. The #96 path
-(`PHONE_LIVE_SCREENSTREAM=1`, tracked by
+(`PHONE_LIVE_SCREENSTREAM=1`, implemented in
 [#94](https://github.com/MBanucu/phone-link-proxy/issues/94) and
-[#95](https://github.com/MBanucu/phone-link-proxy/issues/95)) would add another
+[#95](https://github.com/MBanucu/phone-link-proxy/issues/95)) adds another
 APK, a `PROJECT_MEDIA` app-op and its restore. Under (a), `capture/` keeps its
 current cleanup: append its component to
 `enabled_accessibility_services`, put both accessibility settings back, then

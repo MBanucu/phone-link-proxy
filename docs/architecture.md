@@ -431,7 +431,10 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   `PHONE_SCREENSTREAM_SHA256`), grant `PROJECT_MEDIA` just before an
   `am start`, poll the control provider for `state=streaming`, and in cleanup
   pull the recording, stop it and reset both app-op modes to `default`. The
-  capture APK stays installed for the UI dumps.
+  final `recording` reply's `recording_from_ns` becomes `clock.txt`'s exact
+  base (`ref_ns 0`, 0 ppm) instead of a flash fit; an action instant must
+  map inside the recording, and the default `screenrecord` path is untouched.
+  The capture APK stays installed for the UI dumps.
 - `devicetest/` — `PanelTests`, installed into the proxy's process by
   `am instrument`, so a claim about the page is a claim about the view tree.
 - `capture/` — the service the harness reads the screen from, and its raw

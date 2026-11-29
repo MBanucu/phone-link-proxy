@@ -157,6 +157,7 @@ class Phone:
         self.clock_summary = ""
         self.clock_fit = ""
         self.clock_failed = False
+        self.clock_error = ""
         self.screen_timeout: str | None = None
         self.unlocked = False
         self.autofill_service = ""
@@ -946,7 +947,6 @@ class Phone:
             self.screenstream_start(out=out)
             if self.capture_dumps:
                 self.capture_watch(True)
-                self.flash_markers()
             else:
                 (self.artifacts / ".capturing").write_text("", encoding="utf-8")
                 self.snapshot_thread = threading.Thread(
@@ -1048,6 +1048,8 @@ class Phone:
                 f"the harness pins {self.screenstream_sha256}"
             )
         self.screenstream_touched = True
+        self.screenstream_from_ns = 0
+        self.screenstream_remote = ""
         try:
             self.screenstream_before = self._package_installed(SCREENSTREAM_PKG)
             installed = self.phone(
@@ -1177,6 +1179,10 @@ class Phone:
 
     def stop_capture(self) -> None:
         if self.screenstream:
+            # A run whose capture never opened has nothing to finalise; in
+            # particular, capture off must not become a failed clock.
+            if not self.capturing and not self.screenstream_touched:
+                return
             self._stop_screenstream_capture()
             return
         if not self.capturing:
@@ -1220,11 +1226,8 @@ class Phone:
 
     def _stop_screenstream_capture(self) -> None:
         self.capturing = False
-        if self.capture_dumps and self.screenstream_recording:
-            # #94 keeps the flash markers so the existing clock fit still has
-            # both bursts; #95 drops them when the recording has its own base.
-            self.flash_markers()
-            self.sleep(self._flash_pause())
+        # screenstream's final reply carries the recording's own base, so there
+        # are no flashes to paint and no fit to make.
         self.screenstream_stop()
         if self.capture_dumps:
             self.capture_watch(False)
@@ -1268,7 +1271,98 @@ class Phone:
         else:
             self.remux_failed = True
 
+    def _recording_seconds(self, recording: Path) -> float | None:
+        """The recording's length from ffprobe, or None when it cannot be read."""
+        if not recording.is_file():
+            return None
+        try:
+            ffmpeg = clock.find_ffmpeg(self.env)
+            ffprobe = clock.find_ffprobe(self.env, ffmpeg)
+            duration = clock.probe_duration(ffprobe, recording)
+        except clockfit.ClockError:
+            return None
+        try:
+            return float(duration)
+        except (TypeError, ValueError):
+            return None
+
+    def _known_device_ns(self) -> int | None:
+        """One recorded instant on the phone's clock, if there is one."""
+        def first(path: Path, column: int) -> int | None:
+            if not path.is_file():
+                return None
+            for line in path.read_text(encoding="utf-8").splitlines():
+                fields = line.split(",")
+                if len(fields) > column and fields[column].strip().isdigit():
+                    return int(fields[column].strip())
+            return None
+
+        found = first(self.artifacts / "actions.csv", 0)
+        if found is not None:
+            return found
+        if self.capture_dumps:
+            found = first(self.artifacts / "ui-index.csv", 1)
+            if found is not None:
+                return found
+        return first(self.artifacts / evidence.INPUT, 0)
+
+    def _screenstream_clock(
+        self, out: TextIO | None = None
+    ) -> clockfit.Fit | None:
+        """Write the exact clock from the final recording reply; no fit."""
+        stream = out or sys.stdout
+        from_ns = self.screenstream_from_ns
+        if from_ns <= 0:
+            self.clock_failed = True
+            self.clock_error = (
+                "screenstream's final recording reply had no recording_from_ns"
+            )
+            print(f"clock: {self.clock_error}", file=stream)
+            return None
+        recording = self.artifacts / "screen.mp4"
+        seconds = self._recording_seconds(recording)
+        if seconds is None or seconds <= 0:
+            self.clock_failed = True
+            self.clock_error = (
+                f"the screenstream recording at {recording} has no frames"
+            )
+            print(f"clock: {self.clock_error}", file=stream)
+            return None
+        # An instant the capture app put on the phone's clock has to land in
+        # the recording; a base from another boot, or a zero, would not.
+        known_ns = self._known_device_ns()
+        known_s = (known_ns - from_ns) / 1e9 if known_ns is not None else None
+        if known_s is not None and not 0 <= known_s <= seconds:
+            self.clock_failed = True
+            self.clock_error = (
+                f"screenstream's recording_from_ns {from_ns} and its "
+                f"{seconds:.3f} s recording do not contain {known_ns} "
+                f"(+{known_s:.3f} s)"
+            )
+            print(f"clock: {self.clock_error}", file=stream)
+            return None
+        fit = clockfit.exact_fit(from_ns)
+        (self.artifacts / evidence.CLOCK).write_text(
+            clockfit.exact_text(from_ns), encoding="utf-8"
+        )
+        self.clock_summary = f"screenstream recording_from_ns {from_ns}, 0 ppm"
+        if known_s is not None:
+            self.clock_summary += f"; {known_ns} is at +{known_s:.3f} s"
+        self.clock_fit = format(fit.fit_ms, ".1f")
+        print(f"clock: {self.clock_summary}", file=stream)
+        print(
+            "       so a device_ns in ui-index.csv, actions.csv or input.csv is",
+            file=stream,
+        )
+        print(
+            "       mapped by subtracting recording_from_ns; there is no fit",
+            file=stream,
+        )
+        return fit
+
     def calibrate_clock(self, out: TextIO | None = None) -> clockfit.Fit | None:
+        if self.screenstream:
+            return self._screenstream_clock(out)
         recording = self.artifacts / "screen.mp4"
         edges = self.artifacts / "clock.csv"
         if not recording.is_file() or not edges.is_file():
