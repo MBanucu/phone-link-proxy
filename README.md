@@ -429,7 +429,8 @@ first and takes the app's saved proxies with it.
   `adb shell uiautomator dump`, and when an OEM's wording moves, with the
   system package that took the focus in `dumpsys window`. Asking the capture
   service for that dialog would mean dumping every other app's windows for
-  every check.
+  every check. Why pixels and UI stay in two test apps is the
+  [capture decision](docs/capture-architecture.md).
 
 - `devicetest/` — the panel's checks that do not need a picture, run by
   the phone itself. `am instrument -w -e first inside-a -e second inside-b
