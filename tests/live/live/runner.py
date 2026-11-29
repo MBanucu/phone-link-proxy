@@ -1075,6 +1075,20 @@ class Driver:
             "am", "start-foreground-service", "-n", self.service, "-a", START, *args
         )
 
+    def service_running(self) -> bool:
+        """The service answered its own dump, not the shell's no-match."""
+        return "No services match" not in self.dumpsys()
+
+    def wait_service(self, running: bool, milliseconds: int = 2000) -> bool:
+        """Wait for the service to be gone, or up, without failing the step."""
+        deadline = time.monotonic() + milliseconds / 1000
+        while True:
+            if self.service_running() == running:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            self.sleep(0.2)
+
     def stop_service(self) -> None:
         self.shell(
             "am", "start-foreground-service", "-n", self.service, "-a", STOP
@@ -1083,6 +1097,12 @@ class Driver:
     def start_app(self, *args) -> None:
         """A start that replaces everything a previous step left behind."""
         self.stop_service()
+        # The stop is asynchronous: `am` returns before the service has gone,
+        # and a start issued in between can be dropped with it. The tile step
+        # found "No services match" five seconds after its start_app (run
+        # 20261129T115815Z) while the activity was alive and the radios stored.
+        # Settle each transition instead of assuming the shell waited.
+        self.wait_service(running=False)
         self.start_proxy(
             "--ei", "port", str(self.port),
             "--es", "user", self.user_name,
@@ -1090,6 +1110,7 @@ class Driver:
             "--ez", "anonymous", "false",
             *args,
         )
+        self.wait_service(running=True)
 
     def start_profile_broadcast(self, name: str, *extra) -> None:
         self.start_proxy("--es", "profile", name, *extra)
