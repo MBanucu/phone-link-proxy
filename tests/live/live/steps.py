@@ -32,16 +32,19 @@ class Step:
     name: str
     run: Callable[["Driver"], None]
     claims: tuple[str, ...]
+    # A filtered run can leave the phone in a state this step does not set
+    # itself. Each name here is a step whose state this one reads.
+    needs: tuple[str, ...] = ()
 
 
 STEPS: list[Step] = []
 
 
-def step(name: str, *claims: str):
+def step(name: str, *claims: str, needs: tuple[str, ...] = ()):
     """Register a step in definition order, with the claims it may print."""
 
     def register(function: Callable[["Driver"], None]) -> Callable[["Driver"], None]:
-        STEPS.append(Step(name, function, tuple(claims)))
+        STEPS.append(Step(name, function, tuple(claims), tuple(needs)))
         return function
 
     return register
@@ -216,8 +219,13 @@ def step_auto_start(d: "Driver") -> None:
     "the mark explains the battery request",
     "Open settings asks the system for the exemption",
     "the mark goes away with the exemption",
+    needs=("auto start",),
 )
 def step_header_warning(d: "Driver") -> None:
+    # The mark only renders when the saved proxy has auto_start on; the
+    # "auto start" step saves that state. A filtered run that skips it has no
+    # mark to find, which is why this step declares the dependency.
+    #
     # The mark in the header is the battery warning, so take the exemption away
     # and put it back exactly as it was found.
     exempt = d.battery_exempt()

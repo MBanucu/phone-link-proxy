@@ -26,6 +26,7 @@ from .runner import (
     _signal_exit,
     build_plan,
     normalize_only,
+    unmet_preconditions,
     utc_run_id,
     wanted_steps,
 )
@@ -46,6 +47,17 @@ def print_selection_error(only: str, out=sys.stderr) -> None:
     print(f'no step is called one of "{only}"; the steps are:', file=out)
     for item in STEPS:
         print(f"  {item.name}", file=out)
+
+
+def print_precondition_error(
+    unmet: list[tuple[str, str]], out=sys.stderr
+) -> None:
+    print("the selection leaves out a step it depends on:", file=out)
+    for name, need in unmet:
+        print(f'  "{name}" needs "{need}"', file=out)
+    print("ask for both in the same selection, for example:", file=out)
+    for name, need in unmet:
+        print(f'  --only "{need},{name}"', file=out)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,9 +97,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        wanted_steps(selected)
+        selected_steps = wanted_steps(selected)
     except SelectionError:
         print_selection_error(selected)
+        return 2
+    unmet = unmet_preconditions(selected_steps)
+    if unmet:
+        print_precondition_error(unmet)
         return 2
 
     if planning:

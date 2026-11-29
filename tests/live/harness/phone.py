@@ -61,6 +61,14 @@ REMOTE_SHOT = "/sdcard/proxy-app-shot.xml"
 REMOTE_RECORDING = "/sdcard/proxy-app.mp4"
 TAP_SERVICE = "org.phonelink.proxy"
 
+# A control inside a dialog that is still animating moves between dumps; a tap
+# read from one frame can land on the scrim instead. ui_tap_id waits for the
+# bounds to hold still in two consecutive dumps, within this budget. The dump
+# cap is a second bound for a fake or stopped clock.
+UI_TAP_BUDGET_MS = 3000
+UI_TAP_POLL_MS = 500
+UI_TAP_MAX_DUMPS = 60
+
 # screenstream is the opt-in replacement for screenrecord. Its release APK is
 # pinned by hash: a different file is a different program, and the harness
 # refuses to install one it was not written against.
@@ -749,13 +757,26 @@ class Phone:
         return True
 
     def ui_tap_id(self, resource_id: str) -> bool:
-        for _ in range(10):
+        """Tap a control once its bounds are the same in two dumps.
+
+        A dialog's entrance animation moves its button; the dump that names it
+        can be read before it settles, and a tap from that frame lands between
+        the button and its final place. Waiting for two consecutive dumps to
+        agree is the stable target. A control that never appears, or never
+        holds still, is still ``False`` after :data:`UI_TAP_BUDGET_MS`.
+        """
+        deadline = self.now_ms() + UI_TAP_BUDGET_MS
+        previous: tuple[int, int] | None = None
+        for _ in range(UI_TAP_MAX_DUMPS):
             point = self.ui_bounds(resource_id)
-            if point is not None:
+            if point is not None and point == previous:
                 self.tap(*point)
                 self.settle()
                 return True
-            self.wait_change(500)
+            previous = point
+            if self.now_ms() >= deadline:
+                break
+            self.wait_change(UI_TAP_POLL_MS)
         return False
 
     def ui_text_seek(self, resource_id: str) -> str | None:

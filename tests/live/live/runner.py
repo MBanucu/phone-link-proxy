@@ -51,6 +51,13 @@ USER_NAME = "phonelink-test"
 PASSWORD = "phonelink-test-password"
 CLASS = "org.phonelink.proxy"
 
+# A card press starts its listener asynchronously: the app logs the start and
+# binds the port a moment later. One curl at that instant says "no 200" about a
+# working app, so the tunnel check polls. The cap keeps a broken listener a
+# bounded failure rather than a retry that never ends.
+TUNNEL_BUDGET_MS = 20000
+TUNNEL_POLL_MS = 1000
+
 # Every name the harness has ever saved. Cleanup deletes only the ones the phone
 # still names, because deleting a name that is not there puts an error in the
 # shade once per name.
@@ -205,6 +212,17 @@ def wanted_steps(only: str) -> list[Step]:
         item
         for item in STEPS
         if item.name in parts or item.name in ("unlock", "install")
+    ]
+
+
+def unmet_preconditions(selected: Sequence[Step]) -> list[tuple[str, str]]:
+    """The selected steps' documented needs that the same selection omits."""
+    names = {item.name for item in selected}
+    return [
+        (item.name, need)
+        for item in selected
+        for need in item.needs
+        if need not in names
     ]
 
 
@@ -1438,10 +1456,19 @@ class Driver:
         user: str | None = None,
         password: str | None = None,
     ) -> None:
+        """A 200 through the tunnel, allowing for an asynchronous listener start."""
         port = self.port if port is None else port
         user = self.user_name if user is None else user
         password = self.password if password is None else password
-        if self.through(port, user, password):
+        attempts = max(1, int(TUNNEL_BUDGET_MS / TUNNEL_POLL_MS))
+        tunnel = False
+        for attempt in range(attempts):
+            if self.through(port, user, password):
+                tunnel = True
+                break
+            if attempt + 1 < attempts:
+                self.sleep(TUNNEL_POLL_MS / 1000.0)
+        if tunnel:
             self.pass_(claim)
         else:
             self.fail(
