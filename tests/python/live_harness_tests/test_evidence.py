@@ -101,7 +101,6 @@ class EvidenceTest(support.Case):
         self.same(evidence.TIMINGS_PARTIAL, "timings-partial.csv", "partial name")
         self.same(evidence.UPLINK, "uplink.csv", "uplink name")
         self.same(evidence.CLOCK, "clock.txt", "clock mapping name")
-        self.same(evidence.CLOCK_EDGES, "clock.csv", "flash edge name")
 
 
 if __name__ == "__main__":

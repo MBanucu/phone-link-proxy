@@ -17,8 +17,8 @@ Notes for whoever — person or agent — is changing this checkout.
 - `tests/proxy-app.test.sh` — hermetic, plain JDK, no phone.
 - `tests/live/` — the harness on a real phone: `proxy-app.py` / `live/` holds
   the steps and their claims, `harness/` how to look at and drive the phone
-  (adb, captures, gestures, the panel, the clock fit and the estimate). Needs a
-  phone, the SDK, and installs a package; never run by `nix flake check`.
+  (adb, captures, gestures, the panel, the recording's clock and the estimate).
+  Needs a phone, the SDK, and installs a package; never run by `nix flake check`.
 - `fastlane/metadata/android/en-US/` — the store listing's text and
   per-versionCode changelogs.
 - `version` — the one source of the version. Bump it, add
@@ -39,8 +39,7 @@ Notes for whoever — person or agent — is changing this checkout.
   workflow signs with the `ANDROID_*` secrets.
 - **Never rewrite a shell file a run is executing.** The Python driver imports
   its modules once, so editing a step cannot half-write a run in flight;
-  `build.sh` and `remux.sh` are still read as they run, so leave those alone
-  mid-run.
+  `build.sh` is still read as it runs, so leave that alone mid-run.
 - **The phone is not a fixture.** It is somebody's daily uplink: the test build
   exists so a run never replaces the proxy the phone lives on, and a run puts
   back the settings it changed (accessibility service, autofill, screen

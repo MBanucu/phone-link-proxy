@@ -399,8 +399,8 @@ It is also the flake's `unit` check, so `nix flake check` runs it.
 
 Hermetic harness helpers have their own Python suites, no phone either:
 `tests/python/live_harness_tests/` covers the estimate (the branch-for-branch
-replacement for the old `eta.test.sh`), the clock fit, the phone edge, the XML
-reader and the evidence rows. `bash tests/results.test.sh` covers the CSV
+replacement for the old `eta.test.sh`), the recording's clock, the phone edge,
+the XML reader and the evidence rows. `bash tests/results.test.sh` covers the CSV
 history importer and `bash tests/pictures.test.sh` the planner that picks a
 failed check's frames.
 
@@ -424,24 +424,23 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   non-secret `saved_index` in `state.txt` when it is stopped, and the list's
   `card_name` cards as the last resort.
 - `tests/live/harness/` — how to unlock, capture, tap and wait on the phone, the
-  XML reader, the clock fit and the estimate; the run's tested step library.
-  The recorder is `screenrecord` by default. With `PHONE_LIVE_SCREENSTREAM=1`
-  the same methods install the pinned screenstream 0.3.0 APK
-  (`PHONE_SCREENSTREAM_APK`, sha256 overridable with
+  XML reader, the recording's clock and the estimate; the run's tested step
+  library. screenstream 0.3.0 is the only recorder: the methods install the
+  pinned APK (`PHONE_SCREENSTREAM_APK`, sha256 overridable with
   `PHONE_SCREENSTREAM_SHA256`), grant `PROJECT_MEDIA` just before an
   `am start`, poll the control provider for `state=streaming`, and in cleanup
-  pull the recording, stop it and reset both app-op modes to `default`. The
-  final `recording` reply's `recording_from_ns` becomes `clock.txt`'s exact
-  base (`ref_ns 0`, 0 ppm) instead of a flash fit; an action instant must
-  map inside the recording, and the default `screenrecord` path is untouched.
-  The capture APK stays installed for the UI dumps.
+  pull the recording, stop it and reset both app-op modes to `default`. A run
+  that cannot install or start it fails with `ScreenStreamError`; there is no
+  `screenrecord` fallback. The final `recording` reply's `recording_from_ns`
+  becomes `clock.txt`'s exact base (`ref_ns 0`, 0 ppm); an action instant must
+  map inside the recording. The capture APK stays installed for the UI dumps.
 - `devicetest/` — `PanelTests`, installed into the proxy's process by
   `am instrument`, so a claim about the page is a claim about the view tree.
 - `capture/` — the service the harness reads the screen from, and its raw
   `events.csv` record of the accessibility events behind those captures.
-- `tests/live/harness/clock.py`, `frames.sh`, `remux.sh`, `pictures.py` — after a
-  run: tie the phone clock to the recording, pull stills, make the MP4 seekable,
-  and pick the frames that explain a failure.
+- `tests/live/harness/clock.py`, `frames.sh`, `pictures.py` — after a run: read
+  the recording's length for its clock, pull stills, and pick the frames that
+  explain a failure.
 - `tests/live/harness/eta.py`, `results.py` — during and after: remaining-time
   estimate from `timings.csv`, and the queryable copy of past runs.
 

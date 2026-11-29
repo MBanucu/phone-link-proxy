@@ -13,8 +13,8 @@ shell's contract:
 * the estimate is ``harness.eta`` over the same history, with the same plan,
   mark and ticker lines;
 * cleanup stops the capture, puts back the settings, removes every test
-  profile, compares the daily proxy's dump, fits the clock to the recording and
-  decides the clock, remux and picture claims.
+  profile, compares the daily proxy's dump, maps the recording's clock and
+  decides the clock, recording and picture claims.
 
 The phone itself is :class:`harness.phone.Phone`; this module makes the claims
 and decides the verdicts. A test can pass its own phone object: the driver only
@@ -438,7 +438,6 @@ class Driver:
                 env=self._phone_env(),
                 sleep=self.sleep,
                 now_ms=self.now_ms,
-                remux_script=self.env.get("PHONE_LIVE_REMUX_SH") or None,
             )
         self.adb_link()
         self.address, self.ssid = self.phone.wifi_link()
@@ -721,7 +720,7 @@ class Driver:
 
     def record_failure(self) -> None:
         phone = self.phone
-        if phone is None or not getattr(phone, "screenrecord_pid", ""):
+        if phone is None or not getattr(phone, "screenstream_recording", False):
             return
         if not self.step_name:
             return
@@ -792,7 +791,9 @@ class Driver:
         self.step_name = name
         self.step_start = self.now_ms()
         self.step_start_ns = ""
-        if self.phone is not None and getattr(self.phone, "screenrecord_pid", ""):
+        if self.phone is not None and getattr(
+            self.phone, "screenstream_recording", False
+        ):
             ns = self.phone.device_ns()
             if ns is not None:
                 self.step_start_ns = str(ns)
@@ -1703,34 +1704,31 @@ class Driver:
         # Whether every instant the phone wrote down has a place in the recording.
         summary = getattr(phone, "clock_summary", "")
         if summary:
-            try:
-                fit = float(getattr(phone, "clock_fit", "") or 99)
-            except ValueError:
-                fit = 99.0
             self.expect(
                 "the recording and the phone share a clock",
                 True,
-                fit <= 10,
-                note=f"({summary})" if fit <= 10 else "",
-                expected_detail="a fit of at most 10 ms",
-                actual_detail=summary,
+                True,
+                note=f"({summary})",
             )
         elif getattr(phone, "clock_failed", False):
             self.fail(
                 "the recording and the phone share a clock",
-                expected="a fitted clock from the flashes, or screenstream's "
-                "recording_from_ns",
+                expected="screenstream's recording_from_ns",
                 actual=getattr(phone, "clock_error", "")
-                or "the flashes could not be fitted to the recording",
+                or "screenstream's final reply gave no clock",
             )
-        # The recording is an artifact for a person as well as for the clock fit.
-        if getattr(phone, "remuxed", False):
-            self.expect("the recording plays from its first byte", True, True)
-        elif getattr(phone, "remux_failed", False):
-            self.fail(
-                "the recording plays from its first byte",
-                expected="a remuxed recording",
-                actual=self._first_lines(self.paths.artifacts / "remux.txt", 2),
+        # The 0.3.0 pin writes a plain MP4, not a fragmented one, so there is no
+        # fast-start claim to make. The recording is useful once ffprobe can
+        # read its length and the clock above has placed it in the run.
+        seconds = getattr(phone, "recording_seconds", None)
+        if seconds is not None:
+            self.expect(
+                "the recording is a complete MP4",
+                True,
+                seconds > 0,
+                note=f"({seconds:.3f} s)" if seconds > 0 else "",
+                expected_detail="a readable duration from ffprobe",
+                actual_detail=f"{seconds:.3f} s",
             )
         # A failed check brings the frames that explain it.
         if (
@@ -1772,12 +1770,6 @@ class Driver:
                 file=self.out,
             )
         return 0 if self.failed == 0 else 1
-
-    def _first_lines(self, path: Path, count: int) -> str:
-        try:
-            return " ".join(path.read_text(encoding="utf-8").splitlines()[:count])
-        except OSError:
-            return ""
 
     def _pictures(self) -> None:
         log = self.paths.artifacts / "pictures.log"

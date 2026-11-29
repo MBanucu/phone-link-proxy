@@ -152,12 +152,3 @@ RESULTS_CHECKS = '''run,step,verdict,file,line,function,decided_ms,claim
 20261116T000000Z,unlock,pass,tests/live/proxy-app.sh,790,step_unlock,1794795267014,"the phone is unlocked"
 20261116T000000Z,panel,fail,tests/live/proxy-app.sh,851,step_panel,1794795270195,"the panel opens, ""really"""
 '''
-
-# Two bursts of two edges each, 4 s apart, which is the shortest a run's two
-# calibrations can be. The wall-clock gap is what separates them.
-CLOCK_EDGES = """device_ns,wall_ms,on|off
-1000000000,0,on
-1200000000,200,off
-5000000000,4000,on
-5200000000,4200,off
-"""

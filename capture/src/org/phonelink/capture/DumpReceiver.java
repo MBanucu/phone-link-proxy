@@ -23,12 +23,10 @@ import android.util.Log;
  *     --ei x1 540 --ei y1 2200 --ei x2 540 --ei y2 1200 --ei ms 200
  * adb shell am broadcast -a org.phonelink.capture.BACK
  * adb shell am broadcast -a org.phonelink.capture.HOME
- * adb shell am broadcast -a org.phonelink.capture.FLASH --ei edges 8 --ei period 200
  * </pre>
  *
  * <p>The work happens inside the broadcast, so the file is already there when
- * {@code am} returns and nothing has to be waited for — except the flash, which
- * takes as long as it takes and is simply left to run. The receiver runs on the
+ * {@code am} returns and nothing has to be waited for. The receiver runs on the
  * app's main thread, which is where the accessibility service writes from too,
  * so the two cannot interleave a half-open file.
  *
@@ -101,10 +99,6 @@ public final class DumpReceiver extends BroadcastReceiver {
                 break;
             case "org.phonelink.capture.HOME":
                 service.home();
-                break;
-            case "org.phonelink.capture.FLASH":
-                service.flash(intent.getIntExtra("edges", 8),
-                        Math.max(1, intent.getIntExtra("period", 200)));
                 break;
             default:
                 Log.w(TAG, "nothing happens for " + action);
