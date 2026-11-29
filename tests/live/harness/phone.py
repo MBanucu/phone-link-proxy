@@ -597,6 +597,24 @@ class Phone:
         )
         return match.group(1) if match is not None else ""
 
+    def system_dialog_package(self, milliseconds: int = 3000) -> str:
+        """The package of a platform dialog over the app, or ``""``.
+
+        The full dump is of the focused window, so a dialog whose owner is not
+        the app is a system prompt — the battery request, on Android 16 named
+        ``com.android.settings``. It is wording-independent evidence, and it
+        does not need ``mCurrentFocus`` to name an activity the way a dialog
+        window often does not.
+        """
+        deadline = self.now_ms() + milliseconds
+        while True:
+            package = uiautomator.dialog_package(self.system_ui_dump())
+            if package and package != self.pkg:
+                return package
+            if self.now_ms() >= deadline:
+                return ""
+            self.sleep(0.2)
+
     def system_window_opened(self, milliseconds: int = 3000) -> bool:
         """A package other than the app holds the focus within the timeout.
 
