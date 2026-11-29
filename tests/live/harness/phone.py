@@ -1122,19 +1122,32 @@ class Phone:
         try:
             with sidecar.open(newline="", encoding="utf-8") as handle:
                 reader = csv.reader(handle)
-                header = next(reader)
-                if [field.strip() for field in header] != [
-                    "number",
-                    "pts_ms",
-                    "device_ns",
-                ]:
-                    raise ValueError(
-                        "header is " + ",".join(header) + ", wanted "
-                        "number,pts_ms,device_ns"
-                    )
+                comments: dict[str, str] = {}
                 rows = []
+                header_seen = False
                 for row in reader:
-                    if not row or not row[0].strip():
+                    if not row or not any(field.strip() for field in row):
+                        continue
+                    first = row[0].strip()
+                    if first.startswith("#"):
+                        # 0.4.0 writes three of these before the column line:
+                        # the timeline name, recording_from_ns and the timescale.
+                        # Comments are allowed anywhere and carry no rows.
+                        key, _, value = first[1:].strip().partition("=")
+                        if value:
+                            comments[key.strip()] = value.strip()
+                        continue
+                    if not header_seen:
+                        if [field.strip() for field in row] != [
+                            "number",
+                            "pts_ms",
+                            "device_ns",
+                        ]:
+                            raise ValueError(
+                                "header is " + ",".join(row) + ", wanted "
+                                "number,pts_ms,device_ns"
+                            )
+                        header_seen = True
                         continue
                     if len(row) != 3:
                         raise ValueError(
@@ -1144,11 +1157,32 @@ class Phone:
                     rows.append(
                         (int(row[0]), int(row[1]), int(row[2]))
                     )
-        except (OSError, StopIteration, ValueError) as error:
+                if not header_seen:
+                    raise ValueError(
+                        "no number,pts_ms,device_ns line"
+                    )
+        except (OSError, ValueError) as error:
             raise ScreenStreamError(
                 f"the screenstream frame sidecar at {sidecar} is unreadable: "
                 f"{error}"
             )
+        # The rows and clock.txt must share a base, or every frame named from
+        # them is off by the difference without anything saying so.
+        declared = comments.get("recording_from_ns", "")
+        if declared and self.screenstream_from_ns:
+            try:
+                declared_ns = int(declared)
+            except ValueError:
+                raise ScreenStreamError(
+                    "the screenstream frame sidecar says recording_from_ns="
+                    f"{declared}, which is not a number"
+                ) from None
+            if declared_ns != self.screenstream_from_ns:
+                raise ScreenStreamError(
+                    "the screenstream frame sidecar says recording_from_ns="
+                    f"{declared}, the recording reply said "
+                    f"{self.screenstream_from_ns}"
+                )
         if not rows:
             raise ScreenStreamError(
                 f"the screenstream frame sidecar at {sidecar} has no frames"
