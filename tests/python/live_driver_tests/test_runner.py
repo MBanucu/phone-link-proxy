@@ -677,6 +677,29 @@ class CleanupTest(support.Case):
         )
         self.same(driver.paths.run_settings.is_file(), True, "run.csv is written")
 
+    def test_a_screenstream_pull_failure_fails_the_run(self) -> None:
+        phone = FakePhone()
+        phone.screenstream_failed = (
+            "the screenstream recording did not pull: exit 1"
+        )
+        phone.shell_answers.append(("dumpsys activity service org.phonelink.proxy/", "same"))
+        stream = io.StringIO()
+        driver = self.cleanup_driver(phone, stream)
+        driver.stable_before = "same"
+        code = driver.cleanup()
+        output = stream.getvalue()
+        self.same(code, 1, "a recording that did not pull fails the run")
+        self.contains(
+            output,
+            "FAIL the screenstream recording is finalised",
+            "the claim says which half failed",
+        )
+        self.contains(
+            output,
+            "the screenstream recording did not pull",
+            "and the provider's answer is the reason",
+        )
+
     def test_a_bad_clock_fit_is_not_a_bare_fail(self) -> None:
         phone = FakePhone()
         phone.clock_summary = "16 edges, +/- 20.0 ms, 308 s"

@@ -425,6 +425,13 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   `card_name` cards as the last resort.
 - `tests/live/harness/` — how to unlock, capture, tap and wait on the phone, the
   XML reader, the clock fit and the estimate; the run's tested step library.
+  The recorder is `screenrecord` by default. With `PHONE_LIVE_SCREENSTREAM=1`
+  the same methods install the pinned screenstream 0.3.0 APK
+  (`PHONE_SCREENSTREAM_APK`, sha256 overridable with
+  `PHONE_SCREENSTREAM_SHA256`), grant `PROJECT_MEDIA` just before an
+  `am start`, poll the control provider for `state=streaming`, and in cleanup
+  pull the recording, stop it and reset both app-op modes to `default`. The
+  capture APK stays installed for the UI dumps.
 - `devicetest/` — `PanelTests`, installed into the proxy's process by
   `am instrument`, so a claim about the page is a claim about the view tree.
 - `capture/` — the service the harness reads the screen from.
