@@ -1597,6 +1597,11 @@ class Driver:
         selected = wanted_steps(self.only)
         for item in selected:
             self.steps_run += 1
+            # Every step names itself before its checks run. The call also
+            # flushes the previous step, so a step's timing and failure rows
+            # land at its boundary; a filtered run's preamble keeps its own
+            # name for its own row, and the next step names itself after it.
+            self.step(item.name)
             item.run(self)
             if self.only and item.name == "install":
                 preamble(self)

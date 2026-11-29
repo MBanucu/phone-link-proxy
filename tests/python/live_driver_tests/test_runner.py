@@ -11,11 +11,13 @@ import base64
 import csv
 import io
 import unittest
+from unittest import mock
 
 from ..live_harness_tests import fixtures, support
 from harness import evidence
+from live import runner as runner_module
 from live.runner import Driver, Paths, build_plan
-from live.steps import step_header_warning, step_new_proxy, step_stop
+from live.steps import Step, step_header_warning, step_new_proxy, step_stop
 from .fake import FakePhone
 
 
@@ -150,6 +152,107 @@ class VerdictTest(support.Case):
         output = stream.getvalue()
         self.contains(output, "PASS stop leaves no service", "a stopped service passes")
         self.same("FAIL" in output, False, "a green step has no FAIL")
+
+
+class ClockPhone(FakePhone):
+    """A phone with a recording and a clock that moves with each reading."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.screenrecord_pid = "4242"
+        self.clock = 10_000_000_000
+
+    def device_ns(self) -> int:
+        self.clock += 1_000_000_000
+        return self.clock
+
+
+class RunLoopTest(support.Case):
+    def test_a_full_run_names_its_steps_in_every_evidence_file(self) -> None:
+        phone = ClockPhone()
+        stream = io.StringIO()
+        driver = driver_for(self, phone=phone, out=stream)
+
+        def passing(d: Driver) -> None:
+            d.expect("the first step passes", True, True)
+
+        def failing(d: Driver) -> None:
+            d.expect("the second step fails", True, False)
+
+        table = [
+            Step("passing", passing, ("the first step passes",)),
+            Step("failing", failing, ("the second step fails",)),
+        ]
+        with mock.patch.object(runner_module, "STEPS", table):
+            driver.run()
+        driver.flush_step()
+
+        checks = list(csv.reader(self.text(driver.paths.checks).splitlines()))
+        self.same(
+            [row[1] for row in checks[1:]],
+            ["passing", "failing"],
+            "each check carries the step that made it",
+        )
+        self.same(
+            [row[2] for row in checks[1:]],
+            ["pass", "fail"],
+            "the verdicts are the steps' own",
+        )
+
+        failures = list(csv.reader(self.text(driver.paths.failures).splitlines()))
+        self.same(len(failures), 2, "one failed check leaves one failure row")
+        failure = failures[1]
+        self.same(failure[:2], ["1", "failing"], "the row names the failing step")
+        start_ns, fail_ns, end_ns = (int(value) for value in failure[2:])
+        self.true(start_ns > 0, "the row starts at the step's phone clock")
+        self.true(fail_ns > start_ns, "the failure is inside the step")
+        self.true(end_ns >= fail_ns, "the flush ends at or after the failure")
+
+        timings = list(csv.reader(self.text(driver.paths.timings).splitlines()))
+        self.same(
+            [row[1] for row in timings[1:]],
+            ["passing", "failing"],
+            "one timing row per step, in run order",
+        )
+        self.same(
+            [row[-1] for row in timings[1:]],
+            ["ok", "failed"],
+            "each timing row keeps its own verdict",
+        )
+
+        output = stream.getvalue()
+        self.contains(output, "== passing", "the log names the passing step")
+        self.contains(output, "== failing", "the log names the failing step")
+
+    def test_a_filtered_run_names_the_preamble_then_the_step_itself(self) -> None:
+        phone = ClockPhone()
+        driver = driver_for(self, only="target", phone=phone)
+
+        def target(d: Driver) -> None:
+            d.expect("the target passes", True, True)
+
+        table = [
+            Step("install", lambda d: None, ()),
+            Step("target", target, ("the target passes",)),
+        ]
+        with mock.patch.object(runner_module, "STEPS", table), mock.patch.object(
+            runner_module, "preamble", lambda d: d.step("preamble")
+        ):
+            driver.run()
+        driver.flush_step()
+
+        timings = list(csv.reader(self.text(driver.paths.timings).splitlines()))
+        self.same(
+            [row[1] for row in timings[1:]],
+            ["install", "preamble", "target"],
+            "the preamble is its own row, then the step asked for",
+        )
+        checks = list(csv.reader(self.text(driver.paths.checks).splitlines()))
+        self.same(
+            [row[1] for row in checks[1:]],
+            ["target"],
+            "the preamble's name does not stay on the selected step's checks",
+        )
 
 
 class HeaderWarningPhone(FakePhone):
