@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import fixtures, support
 from harness import phone as phone_module
+from screenstream_client.control import parse_result
 
 
 class PhoneTest(support.Case):
@@ -709,7 +710,7 @@ class PhoneTest(support.Case):
             "}]"
         )
         self.same(
-            phone_module._bundle_field(status, "state"),
+            parse_result(status).fields["state"],
             "streaming",
             "a multi-line data reply keeps state on its own line",
         )
@@ -722,14 +723,15 @@ class PhoneTest(support.Case):
             "frames=27\n"
             "}]"
         )
+        fields = parse_result(recording).fields
         self.same(
-            phone_module._bundle_field(recording, "recording_file"),
+            fields["recording_file"],
             "/sdcard/Android/data/io.github.mbanucu.screenstream.app/files/"
             "screenstream-20261129-093000.mp4",
             "the recording path is one field",
         )
         self.same(
-            phone_module._bundle_field(recording, "recording_from_ns"),
+            fields["recording_from_ns"],
             "1700000000000000",
             "and its base is a number, not the rest of the reply",
         )

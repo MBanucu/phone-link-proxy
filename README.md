@@ -278,10 +278,12 @@ first and takes the app's saved proxies with it.
 - `tests/live/proxy-app.py` (the `live/` package) — the steps and the claims,
   with `tests/live/harness/` beside it holding how to look at and drive the phone
   (captures, gestures, sequences, the panel's navigation, unlock and settings),
-  so a step reads as a claim. It needs a phone with a Wi-Fi client link and the
+  so a step reads as a claim. It needs a phone with a Wi-Fi client link, the
   built APK — the *test* one, `build/phone-link-proxy-test.apk` (or the
   file named by `PHONE_APP_APK`; the old `PROXY_APP_APK` name still works), which installs as
-  `org.phonelink.proxy.test`. The id is the whole of the second instance: its
+  `org.phonelink.proxy.test` — and the pinned recorder helper,
+  `pip install -r tests/live/requirements.txt` (the flake builds the same pin
+  for `nix flake check`). The id is the whole of the second instance: its
   own store, its own listeners, its own notification and tile, so a run leaves
   the proxy the phone lives on alone — and the run checks that, by reading the
   other instance's dump before it starts and requiring it to read the same
@@ -375,25 +377,32 @@ first and takes the app's saved proxies with it.
   recording and the snapshots off for a quick run.
 
   The recorder is the released screenstream 0.4.0; there is no other recorder
-  and no switch to opt out. The APK is `PHONE_SCREENSTREAM_APK` (default
+  and no switch to opt out. Its lifecycle is the published
+  `screenstream_client.run.Run` helper, pinned at 0.5.1 in
+  `tests/live/requirements.txt` (and built by the flake for `nix flake check`);
+  the harness supplies the phone edge, the APK pin and the run folder, keeps
+  the helper's `run.json`, and writes `clock.txt` from the base it carries. The
+  APK is `PHONE_SCREENSTREAM_APK` (default
   `build/screenstream-0.4.0.apk`) and it is pinned by sha256
   `525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c`
   (`PHONE_SCREENSTREAM_SHA256` overrides the pin only deliberately). A missing
   file, a different hash or an install whose `versionName` is not
   `PHONE_SCREENSTREAM_VERSION` (0.4.0) fails the run with `ScreenStreamError`
-  before anything is recorded. The run installs with
-  `adb install -r`, grants `PROJECT_MEDIA` with `appops set --uid` immediately
-  before the start, starts the activity with
-  `am start -n …/ScreenStreamActivity --ei port 0 --ei scale 2` (the provider's
-  `start` is blocked by the background-activity-launch rule on API 35), and
-  polls `content call --uri content://io.github.mbanucu.screenstream.control
+  before anything is recorded: the helper hashes the file before any device
+  command, installs that exact file and checks the installed version. It
+  installs with `adb install -r`, grants `PROJECT_MEDIA` for the uid and the
+  package immediately before the start, starts the activity with
+  `am start -n …/ScreenStreamActivity --ei port 0 --ei encoded_port 0
+  --ei scale 2` (the provider's `start` is blocked by the
+  background-activity-launch rule on API 35), and polls
+  `content call --uri content://io.github.mbanucu.screenstream.control
   --method status` for `state=streaming` for 20 s before it fails with the
   provider's own reason. It records with `--method record`, and on stop asks
   `--method recording` for the file, pulls it to `screen.mp4`, pulls the
   sidecar beside it to `screen.frames.csv`, calls
   `--method stop` and puts both app-op modes back to `default`. A pre-existing
   install is left in place; an install this run made is removed unless
-  `PHONE_SCREENSTREAM_KEEP=1`. Its final reply carries
+  `PHONE_SCREENSTREAM_KEEP=1`. The final reply carries
   `recording_from_ns`, so `clock.txt` is the recording's exact base: `ref_ns 0`,
   `offset_s -recording_from_ns/1e9`, `drift 1.000000000` and
   `drift_ppm 0.0`. Every `device_ns` in `ui-index.csv`, `actions.csv` and
@@ -463,9 +472,9 @@ first and takes the app's saved proxies with it.
   millisecond apart moved the page not at all, so the tap after them landed on
   a screen that had gone somewhere else.
 
-  That clock is tied to `screen.mp4` by the recorder itself: screenstream's
+  That clock is tied to `screen.mp4` by the recorder itself: the helper's
   final `recording` reply carries `recording_from_ns`, the instant the
-  recording's first frame belongs to, so `clock.txt` is
+  recording's first frame belongs to, and `run.json` keeps it, so `clock.txt` is
   `video_seconds = (device_ns - recording_from_ns) / 1e9` with no fit. Every
   `device_ns` the capture app wrote maps onto a frame by subtracting that base.
   The 0.4.0 pin writes a fragmented MP4, so the run claims

@@ -66,6 +66,14 @@ service is enabled outside that test install.
 
 ## The clock
 
+The lifecycle that produces `screen.mp4`, `screen.frames.csv` and the run index
+is the published `screenstream_client.run.Run` helper, pinned in
+`tests/live/requirements.txt` and built by the flake for the hermetic checks.
+This repo still owns the policy around it: which checks run, what a verdict is,
+the capture app's event record, `clock.txt`, and the ffprobe/first-box checks
+that make a recording usable. The helper's `run.json` records the source, the
+version and `recording_from_ns` beside the MP4 and sidecar.
+
 Both services stamp `SystemClock.elapsedRealtimeNanos()`, so a frame and a UI
 record can be placed on one line:
 

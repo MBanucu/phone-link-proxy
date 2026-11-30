@@ -1,18 +1,23 @@
-"""The screenstream recorder: install, grant, start, record and clean up."""
+"""The recorder adapter: the shared run helper and this repo's clock policy."""
 
 from __future__ import annotations
 
 import hashlib
 import io
+import json
 
 from . import support
 import pictures
 
 from harness import clock as clock_module
 from harness import phone as phone_module
+from screenstream_client.run import (
+    PINNED_SHA256,
+    PINNED_VERSION,
+    Run,
+)
 
 APK = b"screenstream 0.4.0\n"
-
 SIDECAR = (
     "# screenstream frame timeline\n"
     "# recording_from_ns=1000000000\n"
@@ -21,10 +26,38 @@ SIDECAR = (
     "0,0,1000000000\n"
     "1,33,1033000000\n"
 )
+STREAMING = "Result: Bundle[{code=0, data=state=streaming}]\n"
+STOPPED = "Result: Bundle[{code=0, data=state=stopped}]\n"
+
+
+def bundle(data: str) -> str:
+    return f"Result: Bundle[{{code=0, data={data}}}]\n"
+
+
+def record(base: int = 1_000_000_000, remote: str = "/sdcard/stream.mp4") -> str:
+    return bundle(
+        f"state=recording\nrecording={remote}\n"
+        f"recording_from_ns={base}"
+    )
+
+
+def recording(
+    base: int = 1_000_000_000, remote: str = "/sdcard/stream.mp4"
+) -> str:
+    return bundle(
+        f"recording_file={remote}\nrecording_from_ns={base}"
+    )
 
 
 class ScreenStreamTest(support.Case):
-    def make_phone(self, *, sha256: str | None = None, keep: bool = False):
+    def make_phone(
+        self,
+        *,
+        sha256: str | None = None,
+        keep: bool = False,
+        timeout: str = "0",
+        poll: str = "0.5",
+    ):
         apk = self.sandbox.write_bytes("screenstream.apk", APK)
         env = dict(self.sandbox.env)
         env.update(
@@ -33,7 +66,8 @@ class ScreenStreamTest(support.Case):
                 "PHONE_SCREENSTREAM_SHA256": sha256
                 or hashlib.sha256(APK).hexdigest(),
                 "PHONE_SCREENSTREAM_KEEP": "1" if keep else "0",
-                "PHONE_SCREENSTREAM_TIMEOUT": "0",
+                "PHONE_SCREENSTREAM_TIMEOUT": timeout,
+                "PHONE_SCREENSTREAM_POLL": poll,
             }
         )
         phone = phone_module.Phone(
@@ -43,11 +77,11 @@ class ScreenStreamTest(support.Case):
             sleep=lambda _seconds: None,
             now_ms=lambda: 123456,
         )
-        # A live run keeps the capture service for the UI dumps; screenstream
-        # only replaces the pixels.
+        # A live run keeps the capture service for the UI dumps; the shared
+        # helper records the pixels with its UI recorder switched off.
         phone.capture_dumps = True
-        # Pulling the sidecar is part of the finalise, so every started phone
-        # has one; a test that wants it missing deletes this file.
+        # Pulling the sidecar is part of the helper's finalise, so every
+        # started phone has one; a test that wants it missing deletes this.
         (self.sandbox.artifacts / "screen.frames.csv").write_text(
             SIDECAR, encoding="utf-8"
         )
@@ -59,11 +93,11 @@ class ScreenStreamTest(support.Case):
     def adb(self) -> list[list[str]]:
         return self.sandbox.adb_calls()
 
-    def answer(self, **extra) -> None:
+    def answer(self, handlers: list[dict] | None = None) -> None:
         # The test's own handlers come first: the stub takes the first match,
         # and a pre-existing install has to beat the default "not installed".
-        handlers = list(extra.get("handlers", []))
-        handlers.extend(
+        chosen = list(handlers or [])
+        chosen.extend(
             [
                 {
                     "match": "pm path io.github.mbanucu.screenstream.app",
@@ -75,20 +109,20 @@ class ScreenStreamTest(support.Case):
                     "match": "dumpsys package io.github.mbanucu.screenstream.app",
                     "out": "versionName=0.4.0\n",
                 },
+                {"match": "--method stop", "out": STOPPED},
             ]
         )
-        self.sandbox.answer_adb(handlers)
+        self.sandbox.answer_adb(chosen)
 
-    def streaming_handlers(self) -> list[dict]:
+    def streaming_handlers(
+        self,
+        *,
+        base: int = 1_000_000_000,
+        remote: str = "/sdcard/stream.mp4",
+    ) -> list[dict]:
         return [
-            {
-                "match": "--method status",
-                "out": "Result: Bundle[{state=streaming}]\n",
-            },
-            {
-                "match": "--method record",
-                "out": "Result: Bundle[{state=recording}]\n",
-            },
+            {"match": "--method status", "out": STREAMING},
+            {"match": "--method record", "out": record(base, remote)},
         ]
 
     def index(self, commands: list[str], needle: str) -> int:
@@ -97,19 +131,25 @@ class ScreenStreamTest(support.Case):
             -1,
         )
 
-    def test_start_runs_the_ordered_sequence(self) -> None:
-        self.answer(handlers=self.streaming_handlers())
+    def test_start_runs_the_pinned_helper_in_order(self) -> None:
+        self.answer(self.streaming_handlers())
         phone = self.make_phone()
         self.true(phone.start_capture(io.StringIO()), "screenstream started")
+        self.true(
+            isinstance(phone.screenstream.run, Run),
+            "the adapter used screenstream_client.run.Run",
+        )
         commands = self.commands()
         wanted = [
             "pm path io.github.mbanucu.screenstream.app",
             "dumpsys package io.github.mbanucu.screenstream.app",
             "appops set --uid io.github.mbanucu.screenstream.app "
             "PROJECT_MEDIA allow",
+            "appops set io.github.mbanucu.screenstream.app "
+            "PROJECT_MEDIA allow",
             "am start -n io.github.mbanucu.screenstream.app/"
             "io.github.mbanucu.screenstream.ScreenStreamActivity "
-            "--ei port 0 --ei scale 2",
+            "--ei port 0 --ei encoded_port 0 --ei scale 2",
             "content call --uri content://io.github.mbanucu.screenstream.control "
             "--method status",
             "content call --uri content://io.github.mbanucu.screenstream.control "
@@ -130,7 +170,23 @@ class ScreenStreamTest(support.Case):
         self.contains(
             " ".join(installs[0]), "screenstream.apk", "of the pinned APK"
         )
-        self.true(phone.screenstream_recording, "the provider is recording")
+        run = json.loads(
+            (self.sandbox.artifacts / "run.json").read_text(encoding="utf-8")
+        )
+        self.same(run["source"], "screenstream", "the run index names the source")
+        self.same(run["version"], PINNED_VERSION, "and the pinned version")
+        self.same(
+            run["apk_sha256"],
+            hashlib.sha256(APK).hexdigest(),
+            "and the installed file's SHA",
+        )
+        self.same(run["serial"], "SERIAL", "and the phone it ran on")
+        self.same(
+            run["recording_from_ns"],
+            1_000_000_000,
+            "and the recording's base",
+        )
+        self.true(phone.screenstream_recording, "the helper is recording")
         self.same(
             [phone.screenstream_before, phone.screenstream_new],
             [False, True],
@@ -145,16 +201,22 @@ class ScreenStreamTest(support.Case):
         self.contains(str(caught.exception), "no APK", "it says the APK is missing")
         self.same(self.commands(), [], "nothing ran on the phone")
 
-    def test_the_pin_is_0_4_0_and_its_default_apk(self) -> None:
+    def test_the_pin_is_the_helpers_0_4_0_and_its_default_apk(self) -> None:
         self.same(
             phone_module.SCREENSTREAM_VERSION,
-            "0.4.0",
-            "the harness pins the release with the sidecar",
+            PINNED_VERSION,
+            "the harness pins the helper's release with the sidecar",
         )
         self.same(
             phone_module.SCREENSTREAM_SHA256,
-            "525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c",
+            PINNED_SHA256,
             "and its published sha256",
+        )
+        self.same(PINNED_VERSION, "0.4.0", "the release is 0.4.0")
+        self.same(
+            PINNED_SHA256,
+            "525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c",
+            "with the published hash",
         )
         phone = phone_module.Phone(
             "SERIAL",
@@ -175,7 +237,7 @@ class ScreenStreamTest(support.Case):
         )
 
     def test_a_different_hash_is_refused(self) -> None:
-        self.answer(handlers=self.streaming_handlers())
+        self.answer(self.streaming_handlers())
         phone = self.make_phone(sha256="0" * 64)
         with self.assertRaises(phone_module.ScreenStreamError) as caught:
             phone.start_capture(io.StringIO())
@@ -189,18 +251,12 @@ class ScreenStreamTest(support.Case):
         )
 
     def test_a_wrong_version_is_refused_and_removed(self) -> None:
-        self.sandbox.answer_adb(
+        self.answer(
             [
-                {
-                    "match": "pm path io.github.mbanucu.screenstream.app",
-                    "out": "",
-                    "code": 1,
-                },
-                {"match": "install -r", "out": "Success\n"},
                 {
                     "match": "dumpsys package io.github.mbanucu.screenstream.app",
                     "out": "versionName=0.2.1\n",
-                },
+                }
             ]
         )
         phone = self.make_phone()
@@ -221,11 +277,10 @@ class ScreenStreamTest(support.Case):
 
     def test_poll_timeout_names_the_provider_reason(self) -> None:
         self.answer(
-            handlers=[
+            [
                 {
                     "match": "--method status",
-                    "out": "Result: Bundle[{code=0, data=state=idle\n"
-                    "error=no projection\nframes=0\n}]\n",
+                    "out": bundle("state=idle\nerror=no projection"),
                 }
             ]
         )
@@ -235,12 +290,6 @@ class ScreenStreamTest(support.Case):
         self.contains(str(caught.exception), "did not stream", "it times out")
         self.contains(str(caught.exception), "no projection", "with the reason")
         commands = "\n".join(self.commands())
-        self.contains(
-            commands,
-            "content call --uri content://io.github.mbanucu.screenstream.control "
-            "--method stop",
-            "a provider that was started is stopped",
-        )
         self.contains(
             commands,
             "appops set io.github.mbanucu.screenstream.app PROJECT_MEDIA default",
@@ -260,23 +309,18 @@ class ScreenStreamTest(support.Case):
 
     def test_poll_waits_for_a_later_streaming_answer(self) -> None:
         self.answer(
-            handlers=[
+            [
                 {
                     "match": "--method status",
                     "responses": [
-                        {"out": "Result: Bundle[{state=starting}]\n"},
-                        {"out": "Result: Bundle[{state=streaming}]\n"},
+                        {"out": bundle("state=starting")},
+                        {"out": STREAMING},
                     ],
                 },
-                {
-                    "match": "--method record",
-                    "out": "Result: Bundle[{state=recording}]\n",
-                },
+                {"match": "--method record", "out": record()},
             ]
         )
-        phone = self.make_phone()
-        phone.screenstream_timeout = 1.0
-        phone.screenstream_interval = 0.5
+        phone = self.make_phone(timeout="1.0", poll="0.5")
         self.true(phone.start_capture(io.StringIO()), "the second answer streams")
         self.same(
             len([c for c in self.commands() if "--method status" in c]),
@@ -286,16 +330,16 @@ class ScreenStreamTest(support.Case):
 
     def test_stop_finalises_pulls_and_restores_in_order(self) -> None:
         self.answer(
-            handlers=[
+            [
                 {
                     "match": "--method recording",
-                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-                    "recording_from_ns=1000000000}]\n",
+                    "out": recording(),
                 },
                 *self.streaming_handlers(),
             ]
         )
         phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         self.true(phone.start_capture(io.StringIO()), "started")
         phone.stop_capture()
         commands = self.commands()
@@ -331,25 +375,27 @@ class ScreenStreamTest(support.Case):
             "pull /sdcard/stream.mp4",
             "the recording is pulled",
         )
+        self.contains(
+            adb_text,
+            "pull /sdcard/stream.frames.csv",
+            "and its frame sidecar",
+        )
         self.same(phone.screenstream_from_ns, 1_000_000_000, "its base is kept")
         self.same(phone.screenstream_appops, False, "no standing grant is left")
 
     def test_a_pre_existing_install_is_left_in_place(self) -> None:
         self.answer(
-            handlers=[
+            [
                 {
                     "match": "pm path io.github.mbanucu.screenstream.app",
                     "out": "package:/data/app/screenstream/base.apk\n",
                 },
-                {
-                    "match": "--method recording",
-                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-                    "recording_from_ns=1}]\n",
-                },
-                *self.streaming_handlers(),
+                {"match": "--method recording", "out": recording(base=1)},
+                *self.streaming_handlers(base=1),
             ]
         )
         phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         self.true(phone.start_capture(io.StringIO()), "started")
         self.same(
             [phone.screenstream_before, phone.screenstream_new],
@@ -370,16 +416,13 @@ class ScreenStreamTest(support.Case):
 
     def test_keep_leaves_a_new_install_in_place(self) -> None:
         self.answer(
-            handlers=[
-                {
-                    "match": "--method recording",
-                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-                    "recording_from_ns=1}]\n",
-                },
-                *self.streaming_handlers(),
+            [
+                {"match": "--method recording", "out": recording(base=1)},
+                *self.streaming_handlers(base=1),
             ]
         )
         phone = self.make_phone(keep=True)
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         self.true(phone.start_capture(io.StringIO()), "started")
         phone.stop_capture()
         self.same(
@@ -402,24 +445,29 @@ class ScreenStreamTest(support.Case):
     def test_real_multiline_status_and_recording_are_read(self) -> None:
         self.sandbox.install_ffmpeg([], duration=10.0)
         self.answer(
-            handlers=[
+            [
                 {
                     "match": "--method status",
-                    "out": "Result: Bundle[{code=0, data=state=streaming\n"
-                    "port=38477\nwidth=720\nheight=1600\nframes=27\n"
-                    "grant_route=appop\n}]\n",
+                    "out": bundle(
+                        "state=streaming\nport=38477\nwidth=720\n"
+                        "height=1600\nframes=27\ngrant_route=appop"
+                    ),
                 },
                 {
                     "match": "--method recording",
-                    "out": "Result: Bundle[{code=0, data=recording_file="
-                    "/sdcard/stream.mp4\n"
-                    "recording_from_ns=1700000000000000\n"
-                    "recording_to_ns=1700000010000000\nframes=27\n}]\n",
+                    "out": bundle(
+                        "recording_file=/sdcard/stream.mp4\n"
+                        "recording_from_ns=1700000000000000\n"
+                        "recording_to_ns=1700000010000000\nframes=27"
+                    ),
                 },
                 {
                     "match": "--method record",
-                    "out": "Result: Bundle[{code=0, data=state=recording\n"
-                    "port=38477\nframes=0\n}]\n",
+                    "out": bundle(
+                        "state=recording\nport=38477\nframes=0\n"
+                        "recording=/sdcard/stream.mp4\n"
+                        "recording_from_ns=1700000000000000"
+                    ),
                 },
             ]
         )
@@ -439,16 +487,16 @@ class ScreenStreamTest(support.Case):
             "a multi-line streaming status starts the capture",
         )
         self.true(phone.screenstream_recording, "it is recording")
-        phone.screenstream_finalise()
-        self.same(
-            phone.screenstream_remote,
-            "/sdcard/stream.mp4",
-            "the recording path stops at the newline",
-        )
+        phone.stop_capture()
         self.same(
             phone.screenstream_from_ns,
             1_700_000_000_000_000,
-            "and so does the base",
+            "the recording reply's base stops at the newline",
+        )
+        self.contains(
+            "\n".join(" ".join(argv) for argv in self.adb()),
+            "pull /sdcard/stream.mp4",
+            "the recording path stops at the newline",
         )
 
     def test_the_sidecar_is_pulled_beside_the_recording(self) -> None:
@@ -457,16 +505,15 @@ class ScreenStreamTest(support.Case):
             "screen-20260101-120000.mp4"
         )
         self.answer(
-            handlers=[
-                {
-                    "match": "--method recording",
-                    "out": f"Result: Bundle[{{recording_file={remote}, "
-                    "recording_from_ns=1000000000}]\n",
-                },
+            [
+                {"match": "--method recording", "out": recording(remote=remote)},
+                *self.streaming_handlers(remote=remote),
             ]
         )
         phone = self.make_phone()
-        phone.screenstream_finalise()
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
+        self.true(phone.start_capture(io.StringIO()), "started")
+        phone.stop_capture()
         pulls = [
             " ".join(argv) for argv in self.adb() if "pull" in argv
         ]
@@ -489,15 +536,13 @@ class ScreenStreamTest(support.Case):
 
     def test_a_sidecar_whose_rows_are_not_on_the_run_clock_fails(self) -> None:
         self.answer(
-            handlers=[
-                {
-                    "match": "--method recording",
-                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-                    "recording_from_ns=1000000000}]\n",
-                },
+            [
+                {"match": "--method recording", "out": recording()},
+                *self.streaming_handlers(),
             ]
         )
         phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         (self.sandbox.artifacts / "screen.frames.csv").write_text(
             "# screenstream frame timeline\n"
             "# recording_from_ns=999\n"
@@ -506,24 +551,28 @@ class ScreenStreamTest(support.Case):
             "0,0,999000000\n",
             encoding="utf-8",
         )
-        with self.assertRaises(phone_module.ScreenStreamError) as caught:
-            phone.screenstream_finalise()
-        self.contains(str(caught.exception), "recording_from_ns=999",
-                      "names the sidecar's base")
-        self.contains(str(caught.exception), "1000000000",
-                      "and the recording reply's base")
+        self.true(phone.start_capture(io.StringIO()), "started")
+        phone.stop_capture()
+        self.contains(
+            phone.screenstream_failed,
+            "recording_from_ns=999",
+            "names the sidecar's base",
+        )
+        self.contains(
+            phone.screenstream_failed,
+            "1000000000",
+            "and the recording reply's base",
+        )
 
     def test_a_comment_after_the_rows_is_not_a_frame(self) -> None:
         self.answer(
-            handlers=[
-                {
-                    "match": "--method recording",
-                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-                    "recording_from_ns=1000000000}]\n",
-                },
+            [
+                {"match": "--method recording", "out": recording()},
+                *self.streaming_handlers(),
             ]
         )
         phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         (self.sandbox.artifacts / "screen.frames.csv").write_text(
             "# screenstream frame timeline\n"
             "number,pts_ms,device_ns\n"
@@ -531,37 +580,39 @@ class ScreenStreamTest(support.Case):
             "# a trailing note\n",
             encoding="utf-8",
         )
-        phone.screenstream_finalise()
-        self.same(phone.screenstream_frames, [(0, 0, 1_000_000_000)],
-                  "comments carry no rows")
+        self.true(phone.start_capture(io.StringIO()), "started")
+        phone.stop_capture()
+        self.same(
+            phone.screenstream_frames,
+            [(0, 0, 1_000_000_000)],
+            "comments carry no rows",
+        )
 
     def test_a_missing_sidecar_fails_the_finalise(self) -> None:
         self.answer(
-            handlers=[
-                {
-                    "match": "--method recording",
-                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-                    "recording_from_ns=1000000000}]\n",
-                },
+            [
+                {"match": "--method recording", "out": recording()},
                 {
                     "match": "pull /sdcard/stream.frames.csv",
                     "out": "",
                     "err": "adb: error: failed to stat remote object\n",
                     "code": 1,
                 },
+                *self.streaming_handlers(),
             ]
         )
         phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         (self.sandbox.artifacts / "screen.frames.csv").unlink()
-        with self.assertRaises(phone_module.ScreenStreamError) as caught:
-            phone.screenstream_finalise()
+        self.true(phone.start_capture(io.StringIO()), "started")
+        phone.stop_capture()
         self.contains(
-            str(caught.exception),
-            "frame sidecar did not pull",
-            "a missing sidecar is a ScreenStreamError",
+            phone.screenstream_failed,
+            "frame sidecar did not arrive",
+            "a missing sidecar is a recorder failure",
         )
         self.contains(
-            str(caught.exception),
+            phone.screenstream_failed,
             "/sdcard/stream.frames.csv",
             "and names the remote path it asked for",
         )
@@ -569,31 +620,31 @@ class ScreenStreamTest(support.Case):
 
     def test_an_unreadable_sidecar_fails_the_finalise(self) -> None:
         self.answer(
-            handlers=[
-                {
-                    "match": "--method recording",
-                    "out": "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-                    "recording_from_ns=1000000000}]\n",
-                },
+            [
+                {"match": "--method recording", "out": recording()},
+                *self.streaming_handlers(),
             ]
         )
         phone = self.make_phone()
+        (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         (self.sandbox.artifacts / "screen.frames.csv").write_text(
             "frame,time\n1,0\n", encoding="utf-8"
         )
-        with self.assertRaises(phone_module.ScreenStreamError) as caught:
-            phone.screenstream_finalise()
+        self.true(phone.start_capture(io.StringIO()), "started")
+        phone.stop_capture()
         self.contains(
-            str(caught.exception),
+            phone.screenstream_failed,
             "sidecar",
             "a sidecar without the contract columns is not read",
         )
         self.contains(
-            str(caught.exception), "unreadable", "and says it is unreadable"
+            phone.screenstream_failed,
+            "header",
+            "and says which part is wrong",
         )
 
     def test_stop_without_a_start_touches_nothing(self) -> None:
-        self.answer(handlers=self.streaming_handlers())
+        self.answer(self.streaming_handlers())
         phone = self.make_phone()
         phone.stop_capture()
         self.same(self.commands(), [], "an untouched run has nothing to undo")
@@ -607,15 +658,16 @@ class ScreenStreamTest(support.Case):
         self.same(self.commands(), [], "nothing runs on the phone")
         self.false(phone.clock_failed, "and there is no clock to fail")
 
-    # -- the clock #95 writes from recording_from_ns --------------------
+    # -- the clock this repo writes from the helper's recording_from_ns ---
 
     def started_phone(
         self,
         reply: str,
         *,
         duration: float = 10.0,
-        recording: bool = True,
+        recording_pulled: bool = True,
         known_ns: int | None = None,
+        base: int = 1_500_000_000,
     ):
         self.sandbox.install_ffmpeg([], duration=duration)
         if known_ns is not None:
@@ -625,22 +677,25 @@ class ScreenStreamTest(support.Case):
                 f"{known_ns},{known_ns + 1000000},tap,x\n",
             )
         self.answer(
-            handlers=[
+            [
                 {"match": "--method recording", "out": reply},
-                *self.streaming_handlers(),
+                *self.streaming_handlers(base=base),
             ]
         )
         phone = self.make_phone()
-        if recording:
+        (self.sandbox.artifacts / "screen.frames.csv").write_text(
+            SIDECAR.replace("1000000000", str(base)), encoding="utf-8"
+        )
+        if recording_pulled:
             (self.sandbox.artifacts / "screen.mp4").write_bytes(b"mp4")
         self.true(phone.start_capture(io.StringIO()), "started")
         return phone
 
     def test_the_clock_is_the_recording_base_with_no_drift(self) -> None:
         phone = self.started_phone(
-            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-            "recording_from_ns=1500000000}]\n",
+            recording(base=1_500_000_000),
             known_ns=1_750_000_000,
+            base=1_500_000_000,
         )
         phone.stop_capture()
         self.false(phone.clock_failed, "the exact base is not a failed clock")
@@ -681,14 +736,21 @@ class ScreenStreamTest(support.Case):
             "and no flash edges are written",
         )
 
-    def test_a_missing_recording_from_ns_fails_the_clock(self) -> None:
-        phone = self.started_phone(
-            "Result: Bundle[{recording_file=/sdcard/stream.mp4}]\n"
+    def test_a_missing_recording_from_ns_is_refused_by_the_helper(self) -> None:
+        self.answer(
+            [
+                {"match": "--method status", "out": STREAMING},
+                {
+                    "match": "--method record",
+                    "out": bundle("state=recording"),
+                },
+            ]
         )
-        phone.stop_capture()
-        self.true(phone.clock_failed, "a missing base is a failed clock")
+        phone = self.make_phone()
+        with self.assertRaises(phone_module.ScreenStreamError) as caught:
+            phone.start_capture(io.StringIO())
         self.contains(
-            phone.clock_error,
+            caught.exception.args[0],
             "recording_from_ns",
             "the failure names the missing field",
         )
@@ -698,15 +760,25 @@ class ScreenStreamTest(support.Case):
             "no clock.txt is invented from a fit",
         )
 
-    def test_a_zero_recording_from_ns_fails_the_clock(self) -> None:
-        phone = self.started_phone(
-            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-            "recording_from_ns=0}]\n"
+    def test_a_zero_recording_from_ns_is_refused_by_the_helper(self) -> None:
+        self.answer(
+            [
+                {"match": "--method status", "out": STREAMING},
+                {
+                    "match": "--method record",
+                    "out": bundle(
+                        "state=recording\nrecording_from_ns=0"
+                    ),
+                },
+            ]
         )
-        phone.stop_capture()
-        self.true(phone.clock_failed, "zero is no base")
+        phone = self.make_phone()
+        with self.assertRaises(phone_module.ScreenStreamError) as caught:
+            phone.start_capture(io.StringIO())
         self.contains(
-            phone.clock_error, "recording_from_ns", "and says which field"
+            caught.exception.args[0],
+            "recording_from_ns",
+            "zero is no base",
         )
         self.same(
             (self.sandbox.artifacts / "clock.txt").exists(),
@@ -716,9 +788,9 @@ class ScreenStreamTest(support.Case):
 
     def test_a_recording_with_no_frames_fails_the_clock(self) -> None:
         phone = self.started_phone(
-            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-            "recording_from_ns=1000000000}]\n",
+            recording(base=1_000_000_000),
             duration=0.0,
+            base=1_000_000_000,
         )
         phone.stop_capture()
         self.true(phone.clock_failed, "an empty recording is a failed clock")
@@ -731,10 +803,10 @@ class ScreenStreamTest(support.Case):
 
     def test_a_base_that_does_not_reach_an_action_fails_the_clock(self) -> None:
         phone = self.started_phone(
-            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-            "recording_from_ns=3000000000}]\n",
+            recording(base=3_000_000_000),
             duration=0.25,
             known_ns=3_500_000_000,
+            base=3_000_000_000,
         )
         phone.stop_capture()
         self.true(phone.clock_failed, "a base past the action is a failed clock")
@@ -751,16 +823,16 @@ class ScreenStreamTest(support.Case):
 
     def test_a_missing_recording_file_fails_the_clock(self) -> None:
         phone = self.started_phone(
-            "Result: Bundle[{recording_file=/sdcard/stream.mp4, "
-            "recording_from_ns=1000000000}]\n",
-            recording=False,
+            recording(base=1_000_000_000),
+            recording_pulled=False,
+            base=1_000_000_000,
         )
         phone.stop_capture()
         self.true(phone.clock_failed, "no pulled file is a failed clock")
         self.contains(phone.clock_error, "no frames", "and says why")
 
     def test_screenstream_is_the_only_recorder_without_a_switch(self) -> None:
-        self.answer(handlers=self.streaming_handlers())
+        self.answer(self.streaming_handlers())
         phone = self.make_phone()
         self.true(phone.start_capture(io.StringIO()), "the run started a capture")
         commands = "\n".join(self.commands())

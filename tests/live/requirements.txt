@@ -1,0 +1,4 @@
+# The live harness's recorder lifecycle. The version is the pin: the helper
+# also carries the 0.4.0 screenstream APK's SHA-256, so this is the program the
+# run was written against, not "whatever pip found today".
+screenstream-client==0.5.1
