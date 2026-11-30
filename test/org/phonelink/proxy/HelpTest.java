@@ -47,7 +47,7 @@ public final class HelpTest {
                     "help does not name the vendor permission");
             assertTrue(text.contains("wireless-adb-keeper/autostart-allow.sh"),
                     "help does not name the adb driver");
-            assertTrue(text.contains("phone-link-tools/autotoggle"),
+            assertTrue(text.contains("phone-tools/autotoggle"),
                     "help does not name the accessibility driver");
             assertTrue(text.contains("likely blocked this boot"),
                     "help does not describe the dated suspicion");
