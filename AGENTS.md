@@ -31,8 +31,7 @@ Notes for whoever — person or agent — is changing this checkout.
 ## Rules
 
 - **Conventional Commits**, one change per commit: `feat(scope): …`,
-  `fix(scope): …`, `test(live): …`, `docs: …`, `chore(release): …`. The footer
-  is `Co-Authored-By: Codebuff <noreply@codebuff.com>` and nothing else.
+  `fix(scope): …`, `test(live): …`, `docs: …`, `chore(release): …`.
 - **No secrets in the repository.** A dev key is generated per checkout at
   `build/dev.keystore` (ignored) and is never what a release is signed with;
   `./build.sh --release` requires `PHONE_APP_KEYSTORE`, and the release
