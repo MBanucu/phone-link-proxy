@@ -114,8 +114,8 @@
     <string name="battery_later">Not now</string>
     <!-- The DokeOS gate is separate from the battery line above, and is never
          reported as clear: the vendor list cannot be read from the app. -->
-    <string name="oem_autostart_unreadable">Auto Start Management: unreadable — the DokeOS list is protected by com.freeme.freemanager.permission.ACCESS_INTERFACE, so the app cannot read it. Check System Manager → App Management → Auto Start Management, or run wireless-adb-keeper/autostart-allow.sh \"Phone link proxy\" / phone-tools/autotoggle.</string>
-    <string name="oem_autostart_blocked">Auto Start Management: likely blocked this boot (noticed %1$s) — no boot broadcast reached the app. Enable \"Phone link proxy\" in System Manager → App Management → Auto Start Management, or run wireless-adb-keeper/autostart-allow.sh \"Phone link proxy\" / phone-tools/autotoggle. This is a suspicion; the vendor list cannot be read.</string>
+    <string name="oem_autostart_unreadable">Auto Start Management: unreadable — the DokeOS list is protected by com.freeme.freemanager.permission.ACCESS_INTERFACE, so the app cannot read it. Check System Manager → App Management → Auto Start Management, or run blackview-autostart/autostart-allow.sh \"Phone link proxy\" (release v0.2.0) or the blackview-autostart AAR.</string>
+    <string name="oem_autostart_blocked">Auto Start Management: likely blocked this boot (noticed %1$s) — no boot broadcast reached the app. Enable \"Phone link proxy\" in System Manager → App Management → Auto Start Management, or run blackview-autostart/autostart-allow.sh \"Phone link proxy\" (release v0.2.0) or the blackview-autostart AAR. This is a suspicion; the vendor list cannot be read.</string>
 
     <!-- What each mark explains, in the order the controls appear. -->
     <string name="info_port_title">Port</string>
