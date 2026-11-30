@@ -1,5 +1,7 @@
 # phone-link proxy
 
+![The Proxies screen with one saved listener, PhoneLink, running and in use on port 1081; its SSID is redacted](docs/images/proxy-list.png)
+
 The SOCKS5 listener the laptop's tunnel talks to, as our own app instead of the
 vendored `com.tokyoxpa3.androidproxy`.
 
@@ -546,6 +548,20 @@ adb shell am start-foreground-service -n org.phonelink.proxy/.ProxyService \
 adb shell am start-foreground-service -n org.phonelink.proxy/.ProxyService \
     -a org.phonelink.proxy.action.STOP
 ```
+
+The Listener page is where that port comes from: the laptop's SOCKS5 client
+points at the phone's address on it, and the page's last line says which
+interfaces the listener is bound to.
+
+![The PhoneLink listener page: port 1081, user proxy, the password masked, the SSID redacted, and "listening on 0.0.0.0:1081 · 56 clients"](docs/images/proxy-listener.png)
+
+### What a run looks like
+
+The Log page keeps the listener's traffic counters, the recent service
+transitions and how many clients are connected now. This listener has carried
+18.1 GB down and 10.8 GB up, and the last line counts 93 clients.
+
+![The Log page: 18.1 GB down and 10.8 GB up, a traffic graph, start/stop entries, and "listening on 0.0.0.0:1081 · 93 clients"](docs/images/proxy-log.png)
 
 ### Adb actions
 
