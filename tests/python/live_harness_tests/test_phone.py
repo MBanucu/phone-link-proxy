@@ -225,6 +225,84 @@ class PhoneTest(support.Case):
         )
         self.same(self.phone.screen_timeout, "30000", "the old timeout is remembered")
 
+    def test_a_missing_phone_unlock_returns_false_without_sudo(self) -> None:
+        self.phone.env["PATH"] = str(self.sandbox.bin)
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "settings get system screen_off_timeout",
+                    "out": "30000\n",
+                },
+                {"match": "dumpsys window policy", "out": "showing=true\n"},
+            ]
+        )
+        sudo_log = self.sandbox.log / "sudo.log"
+        self.sandbox.install_script(
+            "sudo",
+            f"""#!/usr/bin/env python3
+from pathlib import Path
+Path({str(sudo_log)!r}).write_text("sudo ran", encoding="utf-8")
+""",
+        )
+        legacy_log = self.sandbox.log / "legacy.log"
+        legacy = self.sandbox.install_script(
+            "phone-unlock-legacy",
+            f"""#!/usr/bin/env python3
+from pathlib import Path
+Path({str(legacy_log)!r}).write_text("legacy ran", encoding="utf-8")
+""",
+        )
+        self.phone.env["UNLOCK"] = str(legacy)
+        self.phone.env["PHONE_UNLOCK"] = str(legacy)
+        self.false(
+            self.phone.unlock_phone(),
+            "a host without phone-unlock skips the unlock",
+        )
+        self.false(self.phone.unlocked, "and does not mark the phone unlocked")
+        self.false(sudo_log.exists(), "the old sudo path is not run")
+        self.false(legacy_log.exists(), "the legacy unlock is not run")
+
+    def test_phone_unlock_json_clears_the_keyguard(self) -> None:
+        self.phone.env["PATH"] = str(self.sandbox.bin)
+        self.sandbox.answer_adb(
+            [
+                {
+                    "match": "settings get system screen_off_timeout",
+                    "out": "30000\n",
+                },
+                {
+                    "match": "dumpsys window policy",
+                    "responses": [
+                        {"out": "showing=true\n"},
+                        {"out": "showing=false\n"},
+                    ],
+                },
+            ]
+        )
+        argv_log = self.sandbox.log / "phone-unlock.log"
+        payload = (
+            '{"serial":"SERIAL","action":"unlocked","attempts":1,'
+            '"screen":"on","keyguard":"dismissed","bouncer":"hidden",'
+            '"lockout":"none","pin_source":"file"}'
+        )
+        self.sandbox.install_script(
+            "phone-unlock",
+            f"""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+Path({str(argv_log)!r}).write_text(" ".join(sys.argv[1:]), encoding="utf-8")
+print({payload!r})
+""",
+        )
+        self.true(self.phone.unlock_phone(), "phone-unlock cleared the keyguard")
+        self.same(
+            self.text(argv_log),
+            "--json --serial SERIAL",
+            "the command names the JSON contract and the serial",
+        )
+        self.true(self.phone.unlocked, "the run knows it unlocked the phone")
+        self.false(self.phone.keyguard_showing(), "the keyguard stays gone")
+
     def test_restore_skips_a_url_shaped_autofill(self) -> None:
         self.phone.autofill_service = "com.example://service"
         self.phone.restore_autofill()

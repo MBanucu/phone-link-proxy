@@ -294,7 +294,7 @@ class Driver:
                 capture_apk=self.capture_apk,
                 devicetest_pkg=self.devicetest_pkg,
                 stable_pkg=self.stable_pkg,
-                env=self._phone_env(),
+                env=self.env,
                 sleep=self.sleep,
                 now_ms=self.now_ms,
             )
@@ -319,13 +319,6 @@ class Driver:
             )
         self.write_run_settings()
         self.start_eta()
-
-    def _phone_env(self) -> dict[str, str]:
-        env = dict(self.env)
-        # The shell read UNLOCK; the README names PHONE_UNLOCK. Accept both.
-        if "PHONE_UNLOCK" in env and "UNLOCK" not in env:
-            env["UNLOCK"] = env["PHONE_UNLOCK"]
-        return env
 
     def first_device(self) -> str:
         result = self._local(["adb", "devices"], timeout=30)

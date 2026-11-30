@@ -41,6 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing still fails the check. The battery whitelist is still saved and
   restored around the step.
 
+### Changed
+
+- The live harness unlocks through `phone-unlock --json --serial SERIAL` from
+  [MBanucu/phone-tools](https://github.com/MBanucu/phone-tools), not the laptop
+  repository's root-only `bin/phone-unlock` via `sudo`. The PIN comes from
+  `$PHONE_PIN`, `--pin-file` or `$PHONE_SECRETS`, never argv, and a host
+  without the command skips the steps that need an unlocked screen.
+
 ## [0.17.0] - 2026-11-28
 
 ### Added

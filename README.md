@@ -293,22 +293,24 @@ first and takes the app's saved proxies with it.
   other instance's dump before it starts and requiring it to read the same
   when it ends, with its live client and byte counters and uptime stamps
   normalized away because the laptop's own uplink is that proxy. It unlocks
-  the phone through `PHONE_UNLOCK` — the laptop repository's
-  `bin/phone-unlock`, which reads the root-only PIN — when `sudo -n` allows it,
-  and skips those steps otherwise (the shade ignores tile clicks and uiautomator cannot dump
-  a sleeping panel), then: install, open the list, require a card to open its
-  proxy, `auto_start` showing on the `Service` segment, the header warning,
-  the app's explanation dialog it opens and the system battery request its
-  `Open settings` asks for, `200` through the tunnel, a wrong password refused, the
-  `anonymous` box applied by the one button, an unrelated SSID keeping the port
-  closed with the service up, `any_network` bypassing the predicate, profiles
-  saved and loaded over adb, `Save` on both segments, a card starting and
-  stopping its proxy, `Rename` from the menu and `RENAME_PROFILE` over adb, the
-  info marks and `About this app`, `New proxy`, ten saved proxies without losing
-  the button under them, the traffic counters and the log
-  on the `Log` segment, stop, start and stop again from the Quick Settings tile,
-  and uninstall. A phone that stays locked skips the steps that need the screen
-  instead of failing. Not part of `nix flake check`.
+  the phone with `phone-unlock --json --serial SERIAL` from
+  [MBanucu/phone-tools](https://github.com/MBanucu/phone-tools), installed by
+  `tests/live/requirements.txt`; the PIN comes from `$PHONE_PIN`, `--pin-file`
+  or `$PHONE_SECRETS`, never a command line and never `sudo`. Without that
+  command the run skips those steps (the shade ignores tile clicks and
+  uiautomator cannot dump a sleeping panel), then: install, open the list,
+  require a card to open its proxy, `auto_start` showing on the `Service`
+  segment, the header warning, the app's explanation dialog it opens and the
+  system battery request its `Open settings` asks for, `200` through the tunnel,
+  a wrong password refused, the `anonymous` box applied by the one button, an
+  unrelated SSID keeping the port closed with the service up, `any_network`
+  bypassing the predicate, profiles saved and loaded over adb, `Save` on both
+  segments, a card starting and stopping its proxy, `Rename` from the menu and
+  `RENAME_PROFILE` over adb, the info marks and `About this app`, `New proxy`,
+  ten saved proxies without losing the button under them, the traffic counters
+  and the log on the `Log` segment, stop, start and stop again from the Quick
+  Settings tile, and uninstall. A phone that stays locked skips the steps that
+  need the screen instead of failing. Not part of `nix flake check`.
 
   Every run leaves its evidence in `result-live/<UTC start>/` (gitignored, or
   `PHONE_LIVE_ARTIFACTS`): `screen.mp4`, the phone's screen recorded for the

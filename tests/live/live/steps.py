@@ -95,7 +95,11 @@ def step_unlock(d: "Driver") -> None:
     if d.unlock_phone():
         d.expect("the phone is unlocked", True, True)
     else:
-        print("SKIP unlocking: no phone-unlock to run (PHONE_UNLOCK)")
+        print(
+            "SKIP unlocking: phone-unlock is missing from PATH or did not "
+            "clear the keyguard; install phone-tools and set PHONE_PIN or "
+            "PHONE_SECRETS"
+        )
     # The recorder needs an unlocked screen, and the snapshots are only useful
     # once the app is on it.
     d.quiet_autofill()
