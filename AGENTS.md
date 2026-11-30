@@ -44,6 +44,12 @@ Notes for whoever — person or agent — is changing this checkout.
   exists so a run never replaces the proxy the phone lives on, and a run puts
   back the settings it changed (accessibility service, autofill, screen
   timeout).
+- **A release is the agent's decision.** When a change needs a tag before a
+  consumer can use it, do the whole release in the same piece of work: bump
+  `version`, make sure CI is green, tag `vX.Y.Z`, let the workflow publish, and
+  verify the published asset or coordinate resolves. Do not stop to ask.
+  Green CI, one issue per PR, Conventional Commits and no secret in the
+  artifact are the gates that remain.
 - **A speed claim needs a measurement.** Say what was measured and by how much,
   or leave the number out.
 - **Leave the tree green.** `nix flake check` before committing.
