@@ -38,6 +38,28 @@
         pkgs:
         let
           app = android pkgs;
+          # The live harness's recorder lifecycle is the published helper, not
+          # a local copy. Its PyPI sdist is pinned by hash here for the Nix
+          # check and by version in tests/live/requirements.txt for a host run.
+          screenstream-client = pkgs.python3Packages.buildPythonPackage rec {
+            pname = "screenstream-client";
+            version = "0.5.1";
+            pyproject = true;
+            # PyPI names this sdist with an underscore; the project name is
+            # hyphenated. Fetch the exact file instead of guessing that
+            # spelling in fetchPypi's URL.
+            src = pkgs.fetchurl {
+              url = "https://files.pythonhosted.org/packages/7f/2a/d8c296601e03ada30e1eebfb47dd5890025e221a54bb20bc2c60b99d616d/screenstream_client-0.5.1.tar.gz";
+              hash = "sha256-2HNIfI9kat16sfWneFN1pFb35WyIbDstQm/409aBAZw=";
+            };
+            nativeBuildInputs = [ pkgs.python3Packages.setuptools ];
+            doCheck = false;
+            pythonImportsCheck = [
+              "screenstream_client"
+              "screenstream_client.run"
+            ];
+          };
+          harness-python-env = pkgs.python3.withPackages (_: [ screenstream-client ]);
         in
         {
           # Compiling is a check: a break in src/ fails `nix flake check`
@@ -98,7 +120,7 @@
               {
                 nativeBuildInputs = [
                   pkgs.coreutils
-                  pkgs.python3
+                  harness-python-env
                 ];
               }
               ''

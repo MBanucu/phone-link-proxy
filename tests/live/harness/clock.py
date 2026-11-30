@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""The recording's length and its first box, for the exact screenstream clock.
+"""The recording's length, first box and ``clock.txt`` shape.
 
-screenstream's final recording reply carries ``recording_from_ns``; that base is
-the whole mapping from the phone's clock to the video, so there is no fit to
-make. What the harness still needs from ffprobe is the recording's duration: an
-instant the phone wrote down has to land inside the pulled file, and the run
-claims the file plays from its first byte. The 0.4.0 pin writes a fragmented
-MP4, so ``ftyp`` is followed by ``moov`` and the decoder needs no tail.
+The shared ``screenstream_client.run`` helper carries ``recording_from_ns`` in
+its ``run.json``; that base is the whole mapping from the phone's clock to the
+video, so there is no fit to make. What this repo still owns is the consumer
+contract: ``clock.txt`` in the fitted file's shape, ffprobe's duration so an
+instant the phone wrote down has to land inside the pulled file, and the run's
+claim that the file plays from its first byte. The 0.4.0 pin writes a
+fragmented MP4, so ``ftyp`` is followed by ``moov`` and the decoder needs no
+tail.
 
 ffmpeg and ffprobe are looked up as before: ``PHONE_LIVE_FFMPEG`` and
 ``PHONE_LIVE_FFPROBE``, then ``PATH``, then ``/run/current-system/sw/bin``.

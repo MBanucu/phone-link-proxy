@@ -1,26 +1,36 @@
-"""screenstream, the run's recorder: the pinned APK and its lifecycle.
+"""screenstream, the run's recorder: the shared helper and this repo's policy.
 
-The recorder is one external app, not the phone edge. It installs the release
-APK, grants the projection app-op, starts the activity, polls the control
-provider, finalises the recording and reads its frame sidecar and clock. It
-receives the phone edge (``shell``, ``shell_result``, ``phone``, ``sleep``,
-``package_version``, ``artifacts`` and ``env``) and knows nothing about steps,
-claims or verdicts; :class:`harness.phone.Phone` keeps the phone's own adb,
-gestures, dumps and the capture app.
+The lifecycle is not here. Installing the pinned APK, granting the projection
+app-op, starting and polling the activity, recording, finalising, pulling the
+MP4 and its frame sidecar, stopping and restoring the phone all belong to
+:class:`screenstream_client.run.Run` (pinned in
+``tests/live/requirements.txt``). This module only adapts that helper to the
+harness: it hands the helper the phone edge and the run folder, then turns the
+helper's run index into the flags and the ``clock.txt`` the driver reads.
 
-The release is pinned by hash: a different file is a different program, and the
-harness refuses to install one it was not written against.
+The recorder is one external app, not the phone edge. It knows nothing about
+steps, claims or verdicts; :class:`harness.phone.Phone` keeps the phone's own
+adb, gestures, dumps and the capture app. The helper does not weaken the pin:
+it hashes the file before any device command, installs that exact file and
+checks the installed ``versionName``. A different file is a different program.
 """
 
 from __future__ import annotations
 
-import csv
-import hashlib
-import os
-import re
+import subprocess
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TextIO
+
+from screenstream_client.run import (
+    ACTIVITY,
+    AUTHORITY,
+    PACKAGE,
+    PINNED_SHA256,
+    PINNED_VERSION,
+    Run,
+    RunError,
+)
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -28,41 +38,57 @@ if __package__ in (None, ""):
 else:
     from . import clock, evidence
 
-# screenstream is the run's recorder. Its release APK is pinned by hash: a
-# different file is a different program, and the harness refuses to install one
-# it was not written against.
-SCREENSTREAM_PKG = "io.github.mbanucu.screenstream.app"
-SCREENSTREAM_ACTIVITY = "io.github.mbanucu.screenstream.ScreenStreamActivity"
-SCREENSTREAM_CONTROL = "content://io.github.mbanucu.screenstream.control"
-SCREENSTREAM_SHA256 = (
-    "525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c"
-)
-SCREENSTREAM_VERSION = "0.4.0"
+# The helper's constants are the pin. They stay importable from here because
+# the phone-edge tests read the recorder's names through the harness.
+SCREENSTREAM_PKG = PACKAGE
+SCREENSTREAM_ACTIVITY = ACTIVITY.split("/", 1)[1]
+SCREENSTREAM_CONTROL = AUTHORITY
+SCREENSTREAM_SHA256 = PINNED_SHA256
+SCREENSTREAM_VERSION = PINNED_VERSION
 
 
 class ScreenStreamError(RuntimeError):
     """screenstream could not be installed or started."""
 
 
+class _PhoneRun(Run):
+    """The helper's lifecycle over ``Phone``'s adb edge, not a second one.
+
+    ``Run`` runs adb itself so a non-harness caller needs only a serial. The
+    live run already has a phone edge with its own environment, timeout and
+    result type, so this subclass routes the helper's commands through it. No
+    start, stop, finalise or clock step is overridden.
+    """
+
+    def __init__(self, edge, **kwargs) -> None:
+        self._edge = edge
+        super().__init__(**kwargs)
+
+    def _exec(self, *args: str) -> subprocess.CompletedProcess:
+        done = self._edge(*args, timeout=max(10.0, self.timeout * 3))
+        return subprocess.CompletedProcess(
+            list(args), done.code, done.out, done.err
+        )
+
+    @property
+    def timeline(self):
+        """The sidecar rows the helper pulled and parsed, if it got that far."""
+        return self._timeline
+
+
 class Recorder:
-    """One screenstream lifecycle over a phone edge and a run folder."""
+    """One screenstream run through the shared helper and a run folder."""
 
     def __init__(
         self,
         *,
-        shell,
-        shell_result,
+        serial: str,
         phone,
-        sleep,
-        package_version,
-        artifacts: str | os.PathLike[str],
+        artifacts: str | Path,
         env: dict[str, str],
     ) -> None:
-        self.shell = shell
-        self.shell_result = shell_result
+        self.serial = serial
         self.phone = phone
-        self.sleep = sleep
-        self.package_version = package_version
         self.artifacts = Path(artifacts)
         self.env = env
 
@@ -70,7 +96,7 @@ class Recorder:
             self.env.get("PHONE_SCREENSTREAM_APK")
             or Path(__file__).resolve().parents[3]
             / "build"
-            / "screenstream-0.4.0.apk"
+            / f"screenstream-{SCREENSTREAM_VERSION}.apk"
         )
         self.sha256 = (
             self.env.get("PHONE_SCREENSTREAM_SHA256") or SCREENSTREAM_SHA256
@@ -93,6 +119,8 @@ class Recorder:
             self.interval = 0.5
         if self.interval <= 0:
             self.interval = 0.5
+
+        self.run: _PhoneRun | None = None
         self.before = False
         self.new = False
         self.touched = False
@@ -110,267 +138,86 @@ class Recorder:
         self.clock_failed = False
         self.clock_error = ""
 
-    def _package_installed(self, package: str) -> bool:
-        result = self.shell_result("pm", "path", package)
-        return result.code == 0 and "package:" in result.out
-
-    def status(self) -> str:
-        """One ``status`` answer from the control provider."""
-        return self.shell(
-            "content", "call", "--uri", SCREENSTREAM_CONTROL,
-            "--method", "status",
-        )
-
-    def wait(self) -> str:
-        """Poll ``status`` until it says streaming, or fail with its answer."""
-        attempts = max(1, int(self.timeout / self.interval))
-        last = ""
-        for _ in range(attempts):
-            last = self.status()
-            if _bundle_field(last, "state") == "streaming":
-                self.streaming = True
-                return last
-            self.sleep(self.interval)
-        reason = (
-            _bundle_field(last, "error")
-            or _bundle_field(last, "state")
-            or last.strip()
-            or "no answer"
-        )
-        raise ScreenStreamError(
-            "screenstream did not stream within "
-            f"{self.timeout:g} s: {reason}"
-        )
-
     def start(self, out: TextIO | None = None) -> None:
-        """Install the pinned APK, grant the projection, start and record.
-
-        Every step is checked and a failure raises :class:`ScreenStreamError`;
-        there is no fallback to ``screenrecord``. The teardown in the
-        ``except`` puts back whatever this had already changed.
-        """
-        if not self.apk.is_file():
-            raise ScreenStreamError(
-                f"screenstream is on but there is no APK at "
-                f"{self.apk}; set PHONE_SCREENSTREAM_APK to "
-                "screenstream-0.4.0.apk"
-            )
-        digest = _sha256(self.apk)
-        if digest != self.sha256:
-            raise ScreenStreamError(
-                f"screenstream APK {self.apk} has sha256 {digest}, "
-                f"the harness pins {self.sha256}"
-            )
+        """Start the pinned helper and hand it this run's phone and folder."""
         self.touched = True
+        self.failed = ""
         self.from_ns = 0
         self.remote = ""
         self.sidecar = None
         self.frames = []
         self.recording_seconds = None
-        try:
-            self.before = self._package_installed(SCREENSTREAM_PKG)
-            installed = self.phone("install", "-r", str(self.apk))
-            if installed.code != 0:
-                raise ScreenStreamError(
-                    "screenstream did not install: "
-                    f"{_result_text(installed)}"
-                )
-            self.new = not self.before
-            version = self.package_version(SCREENSTREAM_PKG) or ""
-            if version != self.version:
-                raise ScreenStreamError(
-                    "screenstream installed as version "
-                    f"{version or 'unknown'}, the harness pins "
-                    f"{self.version}"
-                )
-            # The app-op is what makes the projection grant unattended. It is
-            # written immediately before the start, and both modes are put back
-            # in the teardown because --uid writes the uid mode.
-            self.appops = True
-            self.shell(
-                "appops", "set", "--uid", SCREENSTREAM_PKG,
-                "PROJECT_MEDIA", "allow",
-            )
-            self.shell(
-                "am", "start", "-n",
-                f"{SCREENSTREAM_PKG}/{SCREENSTREAM_ACTIVITY}",
-                "--ei", "port", "0", "--ei", "scale", "2",
-            )
-            self.started = True
-            self.wait()
-            recorded = self.shell_result(
-                "content", "call", "--uri", SCREENSTREAM_CONTROL,
-                "--method", "record",
-            )
-            if recorded.code != 0:
-                raise ScreenStreamError(
-                    "screenstream did not start recording: "
-                    f"{_result_text(recorded)}"
-                )
-            self.recording = True
-            if out is not None:
-                print(
-                    f"capture: screenstream {self.version} started",
-                    file=out,
-                )
-        except Exception:
-            self.stop(finalise=False)
-            raise
-
-    def finalise(self) -> None:
-        """Finalise the recording, pull it and its frame sidecar to the run."""
-        reply = self.shell(
-            "content", "call", "--uri", SCREENSTREAM_CONTROL,
-            "--method", "recording",
+        self.clock_summary = ""
+        self.clock_failed = False
+        self.clock_error = ""
+        self.run = _PhoneRun(
+            edge=self.phone,
+            out=self.artifacts,
+            serial=self.serial,
+            apk=self.apk,
+            version=self.version,
+            sha256=self.sha256,
+            record=True,
+            # The capture app owns the UI record in this repo, not
+            # screenstream's optional accessibility service.
+            ui_record=False,
+            scale=2,
+            timeout=self.timeout,
+            poll=self.interval,
+            uninstall=not self.keep,
         )
-        remote = _bundle_field(reply, "recording_file")
-        from_ns = _bundle_field(reply, "recording_from_ns")
-        if from_ns.isdigit():
-            self.from_ns = int(from_ns)
-        self.recording = False
-        if not remote:
-            raise ScreenStreamError(
-                "screenstream did not say where the recording is: "
-                f"{reply.strip() or 'no answer'}"
-            )
-        self.remote = remote
-        pulled = self.phone(
-            "pull", remote, str(self.artifacts / "screen.mp4")
-        )
-        if pulled.code != 0:
-            raise ScreenStreamError(
-                f"the screenstream recording did not pull: "
-                f"{_result_text(pulled)}"
-            )
-        self._sidecar(remote)
-
-    def _sidecar(self, remote: str) -> None:
-        """Pull the frame sidecar beside the recording and read its rows.
-
-        The sidecar is the recording with its last ``.mp4`` replaced by
-        ``.frames.csv``; it is what maps a ``device_ns`` to the exact frame.
-        A missing or malformed sidecar is a failure, because there is no
-        honest fallback for "which frame was that".
-        """
-        remote_sidecar = str(PurePosixPath(remote).with_suffix(".frames.csv"))
-        sidecar = self.artifacts / "screen.frames.csv"
-        pulled = self.phone("pull", remote_sidecar, str(sidecar))
-        if pulled.code != 0:
-            raise ScreenStreamError(
-                f"the screenstream frame sidecar did not pull "
-                f"({remote_sidecar}): {_result_text(pulled)}"
-            )
         try:
-            with sidecar.open(newline="", encoding="utf-8") as handle:
-                reader = csv.reader(handle)
-                comments: dict[str, str] = {}
-                rows = []
-                header_seen = False
-                for row in reader:
-                    if not row or not any(field.strip() for field in row):
-                        continue
-                    first = row[0].strip()
-                    if first.startswith("#"):
-                        # 0.4.0 writes three of these before the column line:
-                        # the timeline name, recording_from_ns and the timescale.
-                        # Comments are allowed anywhere and carry no rows.
-                        key, _, value = first[1:].strip().partition("=")
-                        if value:
-                            comments[key.strip()] = value.strip()
-                        continue
-                    if not header_seen:
-                        if [field.strip() for field in row] != [
-                            "number",
-                            "pts_ms",
-                            "device_ns",
-                        ]:
-                            raise ValueError(
-                                "header is " + ",".join(row) + ", wanted "
-                                "number,pts_ms,device_ns"
-                            )
-                        header_seen = True
-                        continue
-                    if len(row) != 3:
-                        raise ValueError(
-                            f"row has {len(row)} fields, wanted 3: "
-                            + ",".join(row)
-                        )
-                    rows.append(
-                        (int(row[0]), int(row[1]), int(row[2]))
-                    )
-                if not header_seen:
-                    raise ValueError(
-                        "no number,pts_ms,device_ns line"
-                    )
-        except (OSError, ValueError) as error:
-            raise ScreenStreamError(
-                f"the screenstream frame sidecar at {sidecar} is unreadable: "
-                f"{error}"
+            self.run.start()
+        except RunError as error:
+            # The helper's own stop has already put the phone back; there is
+            # nothing left for this adapter to undo.
+            self.failed = str(error)
+            self.touched = False
+            raise ScreenStreamError(str(error)) from error
+        self.started = True
+        self.streaming = True
+        self.recording = True
+        self.appops = True
+        self.before = bool(self.run._was_installed)
+        self.new = bool(self.run._installed_by_us)
+        if out is not None:
+            print(
+                f"capture: screenstream {self.version} started",
+                file=out,
             )
-        # The rows and clock.txt must share a base, or every frame named from
-        # them is off by the difference without anything saying so.
-        declared = comments.get("recording_from_ns", "")
-        if declared and self.from_ns:
-            try:
-                declared_ns = int(declared)
-            except ValueError:
-                raise ScreenStreamError(
-                    "the screenstream frame sidecar says recording_from_ns="
-                    f"{declared}, which is not a number"
-                ) from None
-            if declared_ns != self.from_ns:
-                raise ScreenStreamError(
-                    "the screenstream frame sidecar says recording_from_ns="
-                    f"{declared}, the recording reply said "
-                    f"{self.from_ns}"
-                )
-        if not rows:
-            raise ScreenStreamError(
-                f"the screenstream frame sidecar at {sidecar} has no frames"
-            )
-        self.sidecar = sidecar
-        self.frames = rows
 
-    def stop(self, *, finalise: bool = True) -> None:
-        """Finalise, stop, restore both app-op modes and remove a new install."""
-        if not self.touched:
+    def stop(self) -> None:
+        """Stop the helper, keep its run index and expose its sidecar rows."""
+        if not self.touched or self.run is None:
             return
         failure = ""
-        was_recording = self.recording
-        if finalise and was_recording:
-            try:
-                self.finalise()
-            except ScreenStreamError as error:
-                failure = str(error)
         try:
-            if (
-                self.started
-                or self.streaming
-                or was_recording
-            ):
-                self.shell(
-                    "content", "call", "--uri", SCREENSTREAM_CONTROL,
-                    "--method", "stop",
-                )
-        finally:
-            self.started = False
-            self.streaming = False
-            self.recording = False
-            if self.appops:
-                # --uid writes the uid mode, so both are reset explicitly.
-                self.shell(
-                    "appops", "set", SCREENSTREAM_PKG, "PROJECT_MEDIA",
-                    "default",
-                )
-                self.shell(
-                    "appops", "set", "--uid", SCREENSTREAM_PKG,
-                    "PROJECT_MEDIA", "default",
-                )
-                self.appops = False
-            if self.new and not self.keep:
-                self.phone("uninstall", SCREENSTREAM_PKG)
-                self.new = False
-            self.touched = False
+            self.run.stop(raise_errors=False)
+        except Exception as error:  # noqa: BLE001 - the clock still has to run
+            failure = str(error)
+        self.started = False
+        self.streaming = False
+        self.recording = False
+        self.appops = False
+        self.touched = False
+        self.from_ns = int(self.run.recording_from_ns or 0)
+        self.remote = str(getattr(self.run, "_remote_recording", "") or "")
+        timeline = self.run.timeline
+        if timeline is not None:
+            self.sidecar = self.artifacts / "screen.frames.csv"
+            self.frames = [
+                (point.number, point.pts_ms, point.device_ns)
+                for point in timeline.frames
+            ]
+        errors = list(self.run.run.get("errors") or [])
+        if errors:
+            failure = "; ".join(errors)
+        elif timeline is None:
+            failure = "the screenstream frame sidecar was not pulled"
+        elif not self.frames:
+            failure = (
+                f"the screenstream frame sidecar at {self.sidecar} has no frames"
+            )
         if failure:
             self.failed = failure
             print(f"screenstream: {failure}", file=sys.stderr)
@@ -411,7 +258,7 @@ class Recorder:
         return first(self.artifacts / evidence.INPUT, 0)
 
     def clock(self, capture_dumps: bool, out: TextIO | None = None) -> None:
-        """Write the exact clock from the final recording reply; no fit."""
+        """Write this repo's ``clock.txt`` from the helper's exact base."""
         stream = out or sys.stdout
         from_ns = self.from_ns
         if from_ns <= 0:
@@ -459,24 +306,3 @@ class Recorder:
             "       mapped by subtracting recording_from_ns; there is no fit",
             file=stream,
         )
-
-
-def _bundle_field(output: str, key: str) -> str:
-    """One ``key=value`` field of a ``content call`` Bundle, or ``""``."""
-    match = re.search(
-        rf"(?<![\w.]){re.escape(key)}=([^,\]\}}\r\n]*)", output or ""
-    )
-    return match.group(1).strip() if match is not None else ""
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def _result_text(result) -> str:
-    text = (result.out + result.err).strip()
-    return text or f"exit {result.code}"

@@ -4,8 +4,8 @@ This is what ``tests/live/phone.sh`` used to be. It knows how to run a
 command on the phone, where a dump or a recording lands, and which broadcast
 starts a capture; it makes no claims and decides no verdict. The parsing rules
 live in :mod:`harness.uiautomator`, the estimate in :mod:`harness.eta`, the
-recording's clock in :mod:`harness.clock`, and the recorder's app lifecycle in
-:mod:`harness.screenstream`.
+recording's clock in :mod:`harness.clock`, and the adapter over the shared
+screenstream run helper in :mod:`harness.screenstream`.
 
 The shell's observable conventions are kept:
 
@@ -68,9 +68,9 @@ UI_TAP_BUDGET_MS = 3000
 UI_TAP_POLL_MS = 500
 UI_TAP_MAX_DUMPS = 60
 
-# The recorder lives in :mod:`harness.screenstream`. These names stay importable
-# from here because the phone-edge and recorder tests reach them through this
-# module.
+# The recorder adapter lives in :mod:`harness.screenstream`; its pin aliases the
+# shared helper. These names stay importable from here because the phone-edge
+# and recorder tests reach them through this module.
 SCREENSTREAM_PKG = screenstream.SCREENSTREAM_PKG
 SCREENSTREAM_ACTIVITY = screenstream.SCREENSTREAM_ACTIVITY
 SCREENSTREAM_CONTROL = screenstream.SCREENSTREAM_CONTROL
@@ -162,11 +162,8 @@ class Phone:
         self.capture_enabled = self.env.get("PHONE_LIVE_CAPTURE", "1") != "0"
 
         self.screenstream = screenstream.Recorder(
-            shell=self.shell,
-            shell_result=self.shell_result,
+            serial=self.serial,
             phone=self.phone,
-            sleep=self.sleep,
-            package_version=self.package_version,
             artifacts=self.artifacts,
             env=self.env,
         )
@@ -985,11 +982,8 @@ class Phone:
     def screenstream_start(self, out: TextIO | None = None) -> None:
         self.screenstream.start(out=out)
 
-    def screenstream_finalise(self) -> None:
-        self.screenstream.finalise()
-
-    def screenstream_stop(self, *, finalise: bool = True) -> None:
-        self.screenstream.stop(finalise=finalise)
+    def screenstream_stop(self) -> None:
+        self.screenstream.stop()
 
     screenstream_apk = _recorder_field("apk")
     screenstream_sha256 = _recorder_field("sha256")
@@ -1013,11 +1007,6 @@ class Phone:
     clock_summary = _recorder_field("clock_summary")
     clock_failed = _recorder_field("clock_failed")
     clock_error = _recorder_field("clock_error")
-
-
-# Kept at the phone edge because the phone-edge tests read a Bundle field
-# through this module; the recorder is its only production caller.
-_bundle_field = screenstream._bundle_field
 
 
 def _data_values(output: str) -> str:
