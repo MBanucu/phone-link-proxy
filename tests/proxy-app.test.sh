@@ -130,10 +130,10 @@ ui_assert "$strings" 'name="oem_autostart_blocked"' \
   "no likely-blocked OEM autostart line"
 ui_assert "$strings" 'com.freeme.freemanager.permission.ACCESS_INTERFACE' \
   "the OEM line does not name the protected list's permission"
-ui_assert "$strings" 'wireless-adb-keeper/autostart-allow.sh' \
+ui_assert "$strings" 'blackview-autostart/autostart-allow.sh' \
   "the OEM line does not name the adb driver"
-ui_assert "$strings" 'phone-tools/autotoggle' \
-  "the OEM line does not name the accessibility driver"
+ui_assert "$strings" 'blackview-autostart AAR' \
+  "the OEM line does not name the in-app driver"
 ui_assert "$strings" 'the DokeOS Auto Start Management list is separate' \
   "the battery line no longer says it is only the battery gate"
 ui_assert "$strings" 'The battery gate blocks the restart after a reboot' \

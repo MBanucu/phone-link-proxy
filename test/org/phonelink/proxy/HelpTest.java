@@ -41,14 +41,14 @@ public final class HelpTest {
             assertTrue(text.contains(Help.adbDump("org.phonelink.proxy")),
                     "help does not say how to print it");
             // The gate the app cannot read has to be named as unreadable, with
-            // the permission that protects it and the two drivers that can
-            // still reach the screen.
+            // the permission that protects it and the one published driver that
+            // can still reach the screen.
             assertTrue(text.contains("com.freeme.freemanager.permission.ACCESS_INTERFACE"),
                     "help does not name the vendor permission");
-            assertTrue(text.contains("wireless-adb-keeper/autostart-allow.sh"),
+            assertTrue(text.contains("blackview-autostart/autostart-allow.sh"),
                     "help does not name the adb driver");
-            assertTrue(text.contains("phone-tools/autotoggle"),
-                    "help does not name the accessibility driver");
+            assertTrue(text.contains("io.github.mbanucu:blackview-autostart:0.2.0"),
+                    "help does not name the in-app driver");
             assertTrue(text.contains("likely blocked this boot"),
                     "help does not describe the dated suspicion");
             assertTrue(text.contains("last_boot no_broadcast <epoch>"),

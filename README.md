@@ -678,8 +678,9 @@ A second line, directly under it, is the DokeOS gate and is never reported as
 clear: the vendor list is behind
 `com.freeme.freemanager.permission.ACCESS_INTERFACE`, so neither the app nor
 adb can read it. The line says the list is unreadable and names the screen and
-the two drivers (`wireless-adb-keeper/autostart-allow.sh "Phone link proxy"`,
-`phone-tools/autotoggle`). When auto-start is on and no boot broadcast
+the published driver (`blackview-autostart/autostart-allow.sh "Phone link
+proxy"` from that project's `v0.2.0` release, or its AAR's `MODE_TOGGLE`
+in-app). When auto-start is on and no boot broadcast
 reached the app for the current boot, it says **likely blocked this boot** and
 dates the observation — a suspicion from the missing broadcast, not a read of
 the list. `stopped=true` is what a clean install shows too and is not used as
@@ -705,10 +706,10 @@ phone, not an adb command:
 
 1. Enable "Phone link proxy" in System Manager → App Management → Auto Start
    Management. If that screen has been driven before on this workspace,
-   `wireless-adb-keeper/autostart-allow.sh "Phone link proxy"` (adb +
-   uiautomator, phone unlocked) or `phone-tools/autotoggle` (accessibility
-   service) opens it and flips the row; both still need their one-time manual
-   or accessibility step.
+   `blackview-autostart/autostart-allow.sh "Phone link proxy"` (adb +
+   uiautomator, phone unlocked, from the `v0.2.0` release) opens it and flips
+   the row; the AAR's `requestToggle`/`MODE_TOGGLE` does the same in-app. Both
+   still need their one-time manual or accessibility step.
 2. `adb shell cmd deviceidle whitelist +org.phonelink.proxy`
 3. Reboot, then leave the phone alone until `adb connect` works again.
 4. Check that the service is up and the port is open:
