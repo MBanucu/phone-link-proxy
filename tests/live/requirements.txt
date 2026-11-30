@@ -2,3 +2,7 @@
 # also carries the 0.4.0 screenstream APK's SHA-256, so this is the program the
 # run was written against, not "whatever pip found today".
 screenstream-client==0.5.1
+
+# The one unlock path: the PIN comes from the environment or a secrets file,
+# never argv, and the tool never calls sudo.
+phone-tools==0.1.3

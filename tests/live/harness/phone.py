@@ -37,8 +37,10 @@ captured by ``$(...)`` has trailing newlines removed here too.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -836,23 +838,28 @@ class Phone:
             )
         if not self.keyguard_showing():
             return True
-        unlock = self.env.get("UNLOCK", "")
-        if not unlock or not os.access(unlock, os.X_OK):
+        unlock = shutil.which("phone-unlock", path=self.env.get("PATH"))
+        if unlock is None:
             return False
-        environment = dict(self.env)
-        environment["PHONE_SERIAL"] = self.serial
         try:
             done = subprocess.run(
-                ["sudo", "-n", "-E", unlock],
+                [unlock, "--json", "--serial", self.serial],
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=self.env,
+                text=True,
                 check=False,
             )
         except OSError:
             return False
         if done.returncode != 0:
+            return False
+        try:
+            state = json.loads(done.stdout)
+        except (TypeError, ValueError):
+            return False
+        if not isinstance(state, dict) or state.get("keyguard") != "dismissed":
             return False
         if self.keyguard_showing():
             return False

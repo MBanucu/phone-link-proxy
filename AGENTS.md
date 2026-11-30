@@ -36,6 +36,12 @@ Notes for whoever — person or agent — is changing this checkout.
   `build/dev.keystore` (ignored) and is never what a release is signed with;
   `./build.sh --release` requires `PHONE_APP_KEYSTORE`, and the release
   workflow signs with the `ANDROID_*` secrets.
+- **Unlock and prepare through phone-tools only.** The phone is unlocked and
+  prepared through
+  [MBanucu/phone-tools](https://github.com/MBanucu/phone-tools) (`phone-state`,
+  `phone-prepare`, `phone-unlock`), never a second PIN/wake path. The live
+  harness runs `phone-unlock --json --serial SERIAL`; the PIN comes from
+  `$PHONE_PIN`, `--pin-file` or `$PHONE_SECRETS`, never argv, and never `sudo`.
 - **Never rewrite a shell file a run is executing.** The Python driver imports
   its modules once, so editing a step cannot half-write a run in flight;
   `build.sh` is still read as it runs, so leave that alone mid-run.
