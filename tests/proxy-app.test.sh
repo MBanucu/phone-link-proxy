@@ -132,7 +132,7 @@ ui_assert "$strings" 'com.freeme.freemanager.permission.ACCESS_INTERFACE' \
   "the OEM line does not name the protected list's permission"
 ui_assert "$strings" 'wireless-adb-keeper/autostart-allow.sh' \
   "the OEM line does not name the adb driver"
-ui_assert "$strings" 'phone-link-tools/autotoggle' \
+ui_assert "$strings" 'phone-tools/autotoggle' \
   "the OEM line does not name the accessibility driver"
 ui_assert "$strings" 'the DokeOS Auto Start Management list is separate' \
   "the battery line no longer says it is only the battery gate"

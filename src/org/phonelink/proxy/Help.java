@@ -199,7 +199,7 @@ final class Help {
                 "",
                 "  The screen is driven by wireless-adb-keeper/autostart-allow.sh",
                 "  \"Phone link proxy\" (adb + uiautomator, phone unlocked) or",
-                "  phone-link-tools/autotoggle (accessibility service); both need",
+                "  phone-tools/autotoggle (accessibility service); both need",
                 "  their one-time manual or accessibility step. Without both gates",
                 "  the tile and adb still start the proxy; it just does not come",
                 "  back by itself.",
