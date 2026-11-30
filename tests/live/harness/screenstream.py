@@ -38,6 +38,12 @@ if __package__ in (None, ""):
 else:
     from . import clock, evidence
 
+# The capture app writes its first UI row while screenstream is still starting
+# its encoder, so that instant can predate the first encoded frame. 1.3 s was
+# measured on the XPLORE 2; the bound is generous but still rejects a base from
+# another boot, a zero, or an instant after the recording ends.
+RECORDER_STARTUP_SECONDS = 5.0
+
 # The helper's constants are the pin. They stay importable from here because
 # the phone-edge tests read the recorder's names through the harness.
 SCREENSTREAM_PKG = PACKAGE
@@ -282,12 +288,14 @@ class Recorder:
         # the recording; a base from another boot, or a zero, would not.
         known_ns = self._known_device_ns(capture_dumps)
         known_s = (known_ns - from_ns) / 1e9 if known_ns is not None else None
-        if known_s is not None and not 0 <= known_s <= seconds:
+        if known_s is not None and not (
+            -RECORDER_STARTUP_SECONDS <= known_s <= seconds
+        ):
             self.clock_failed = True
             self.clock_error = (
                 f"screenstream's recording_from_ns {from_ns} and its "
                 f"{seconds:.3f} s recording do not contain {known_ns} "
-                f"(+{known_s:.3f} s)"
+                f"({known_s:+.3f} s)"
             )
             print(f"clock: {self.clock_error}", file=stream)
             return
@@ -296,7 +304,12 @@ class Recorder:
         )
         self.clock_summary = f"screenstream recording_from_ns {from_ns}, 0 ppm"
         if known_s is not None:
-            self.clock_summary += f"; {known_ns} is at +{known_s:.3f} s"
+            if known_s < 0:
+                self.clock_summary += (
+                    f"; {known_ns} is {-known_s:.3f} s before frame 0"
+                )
+            else:
+                self.clock_summary += f"; {known_ns} is at +{known_s:.3f} s"
         print(f"clock: {self.clock_summary}", file=stream)
         print(
             "       so a device_ns in ui-index.csv, actions.csv or input.csv is",

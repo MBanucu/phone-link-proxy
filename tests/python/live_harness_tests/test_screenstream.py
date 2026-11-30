@@ -821,6 +821,49 @@ class ScreenStreamTest(support.Case):
             "no clock.txt is written",
         )
 
+    def test_an_event_during_recorder_startup_is_before_frame_zero(self) -> None:
+        phone = self.started_phone(
+            recording(base=1_500_000_000),
+            duration=7.9,
+            known_ns=200_000_000,
+            base=1_500_000_000,
+        )
+        phone.stop_capture()
+        self.false(
+            phone.clock_failed,
+            "the capture app's first row, written while the encoder starts, "
+            "is on the same clock",
+        )
+        self.contains(
+            phone.clock_summary,
+            "before frame 0",
+            "the summary says the instant precedes the recording",
+        )
+        self.same(
+            (self.sandbox.artifacts / "clock.txt").exists(),
+            True,
+            "the exact base still maps every later frame",
+        )
+
+    def test_an_event_a_boot_before_the_recording_still_fails(self) -> None:
+        base = 271_711_667_088_000
+        phone = self.started_phone(
+            recording(base=base),
+            duration=7.9,
+            known_ns=base - 60_000_000_000,
+            base=base,
+        )
+        phone.stop_capture()
+        self.true(
+            phone.clock_failed,
+            "an instant a minute before the base is still a wrong clock",
+        )
+        self.contains(
+            phone.clock_error,
+            "do not contain",
+            "the failure names the span and the instant",
+        )
+
     def test_a_missing_recording_file_fails_the_clock(self) -> None:
         phone = self.started_phone(
             recording(base=1_000_000_000),
