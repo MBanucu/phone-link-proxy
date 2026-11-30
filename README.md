@@ -19,6 +19,8 @@ the laptop side:
 
 New to the code: [`docs/architecture.md`](docs/architecture.md) is the map — the
 layers, every class, the lifecycle, the state, and the file to open for a task.
+Across repositories: [`docs/repositories.md`](docs/repositories.md) is the map of
+the twelve phone repositories — who records, who keeps the link, who proves what.
 
 ## Store metadata
 
