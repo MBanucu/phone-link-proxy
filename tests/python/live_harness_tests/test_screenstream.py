@@ -11,11 +11,7 @@ import pictures
 
 from harness import clock as clock_module
 from harness import phone as phone_module
-from screenstream_client.run import (
-    PINNED_SHA256,
-    PINNED_VERSION,
-    Run,
-)
+from screenstream_client.run import Run
 
 APK = b"screenstream 0.6.2\n"
 SIDECAR = (
@@ -174,7 +170,8 @@ class ScreenStreamTest(support.Case):
             (self.sandbox.artifacts / "run.json").read_text(encoding="utf-8")
         )
         self.same(run["source"], "screenstream", "the run index names the source")
-        self.same(run["version"], PINNED_VERSION, "and the pinned version")
+        self.same(run["version"], phone_module.SCREENSTREAM_VERSION,
+                 "and the pinned version")
         self.same(
             run["apk_sha256"],
             hashlib.sha256(APK).hexdigest(),
@@ -201,22 +198,16 @@ class ScreenStreamTest(support.Case):
         self.contains(str(caught.exception), "no APK", "it says the APK is missing")
         self.same(self.commands(), [], "nothing ran on the phone")
 
-    def test_the_pin_is_the_helpers_release_and_its_default_apk(self) -> None:
+    def test_the_recorder_pin_is_0_6_2_and_its_default_apk(self) -> None:
         self.same(
             phone_module.SCREENSTREAM_VERSION,
-            PINNED_VERSION,
-            "the harness pins the helper's release with the sidecar",
+            "0.6.2",
+            "the harness pins the release it records with",
         )
         self.same(
             phone_module.SCREENSTREAM_SHA256,
-            PINNED_SHA256,
-            "and its published sha256",
-        )
-        self.same(PINNED_VERSION, "0.6.2", "the release is 0.6.2")
-        self.same(
-            PINNED_SHA256,
             "7e579d9e6e14ba20e5ab898544121322529c95bf87b9eb1f74a2e9064e10f3f7",
-            "with the published hash",
+            "with the published APK hash",
         )
         phone = phone_module.Phone(
             "SERIAL",
