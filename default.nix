@@ -35,8 +35,10 @@ in
   inherit sdkRoot;
 
   shell = pkgs.mkShell {
+    # The build runs on JDK 21; build.sh still passes `javac --release 11`, so
+    # the APK's bytecode and API level stay Java 11 for Android.
     packages = [
-      androidPkgs.jdk17
+      androidPkgs.jdk21
       androidPkgs.zip
       # The AAB path: aapt2 links the module in proto format and bundletool
       # packs it. Not used by the four APKs.
@@ -68,7 +70,7 @@ in
     pkgs.runCommand "phone-link-proxy-apk"
       {
         nativeBuildInputs = [
-          androidPkgs.jdk17
+          androidPkgs.jdk21
           androidPkgs.zip
         ];
         ANDROID_SDK_ROOT = sdkRoot;
@@ -97,7 +99,7 @@ in
     pkgs.runCommand "phone-link-proxy-aab"
       {
         nativeBuildInputs = [
-          androidPkgs.jdk17
+          androidPkgs.jdk21
           androidPkgs.zip
           androidPkgs.bundletool
         ];
