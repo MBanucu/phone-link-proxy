@@ -71,10 +71,12 @@
           aab = app.aab;
 
           # The Android-free logic on a plain JDK: the SOCKS5 protocol, the
-          # configuration rules, the state text and the profile document.
-          unit = pkgs.runCommand "phone-link-proxy-unit" { nativeBuildInputs = [ pkgs.jdk17 ]; } ''
+          # configuration rules, the state text and the profile document. The
+          # check runs on JDK 21; the script keeps `javac --release 11`, so
+          # the test's API floor matches what Android compiles against.
+          unit = pkgs.runCommand "phone-link-proxy-unit" { nativeBuildInputs = [ pkgs.jdk21 ]; } ''
             export HOME=$TMPDIR
-            JAVAC=${pkgs.jdk17}/bin/javac JAVA=${pkgs.jdk17}/bin/java \
+            JAVAC=${pkgs.jdk21}/bin/javac JAVA=${pkgs.jdk21}/bin/java \
               bash ${self.outPath}/tests/proxy-app.test.sh
             touch $out
           '';
@@ -82,10 +84,10 @@
           # The capture app's raw-event record is Android-free too: the CSV row,
           # the capture join, the coalescing and the drop cap without a phone.
           capture-unit =
-            pkgs.runCommand "phone-link-proxy-capture-unit" { nativeBuildInputs = [ pkgs.jdk17 ]; }
+            pkgs.runCommand "phone-link-proxy-capture-unit" { nativeBuildInputs = [ pkgs.jdk21 ]; }
               ''
                 export HOME=$TMPDIR
-                JAVAC=${pkgs.jdk17}/bin/javac JAVA=${pkgs.jdk17}/bin/java \
+                JAVAC=${pkgs.jdk21}/bin/javac JAVA=${pkgs.jdk21}/bin/java \
                   bash ${self.outPath}/tests/capture.test.sh
                 touch $out
               '';

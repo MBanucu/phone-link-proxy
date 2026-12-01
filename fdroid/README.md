@@ -25,7 +25,7 @@ F-Droid takes metadata through a merge request on GitLab:
 
 `fdroid build` locally needs a writable SDK, which a nix store path is not, so
 the entry's `prebuild` line was checked by hand instead: `./build.sh` was run
-under `env -i` with only JDK 17, `ANDROID_SDK_ROOT` and coreutils/findutils/
+under `env -i` with only a JDK, `ANDROID_SDK_ROOT` and coreutils/findutils/
 sed/gawk/zip on `PATH`, and produced the same 173 890-byte APK as the release.
 That is what F-Droid's build server offers — Debian userland, no nix, and
 `sdkmanager` to fetch the platform and build-tools it needs.
