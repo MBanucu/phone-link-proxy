@@ -54,7 +54,7 @@ redundant.
 ## Cost and cleanup
 
 A run builds and installs `phone-link-proxy-test.apk`, `capture.apk`,
-`devicetest.apk` and the pinned screenstream 0.4.0 APK. screenstream
+`devicetest.apk` and the pinned screenstream 0.6.2 APK. screenstream
 (implemented in
 [#94](https://github.com/MBanucu/phone-link-proxy/issues/94) and
 [#95](https://github.com/MBanucu/phone-link-proxy/issues/95)) adds the

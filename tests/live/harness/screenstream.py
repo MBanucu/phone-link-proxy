@@ -26,8 +26,6 @@ from screenstream_client.run import (
     ACTIVITY,
     AUTHORITY,
     PACKAGE,
-    PINNED_SHA256,
-    PINNED_VERSION,
     Run,
     RunError,
 )
@@ -44,13 +42,17 @@ else:
 # another boot, a zero, or an instant after the recording ends.
 RECORDER_STARTUP_SECONDS = 5.0
 
-# The helper's constants are the pin. They stay importable from here because
-# the phone-edge tests read the recorder's names through the harness.
+# The recorder release this harness records with. The helper's own default is
+# the 0.4.0 APK it shipped with; the live run passes these two to ``Run``
+# explicitly, and the helper hashes the file and re-reads the installed
+# ``versionName`` before anything is recorded.
 SCREENSTREAM_PKG = PACKAGE
 SCREENSTREAM_ACTIVITY = ACTIVITY.split("/", 1)[1]
 SCREENSTREAM_CONTROL = AUTHORITY
-SCREENSTREAM_SHA256 = PINNED_SHA256
-SCREENSTREAM_VERSION = PINNED_VERSION
+SCREENSTREAM_VERSION = "0.6.2"
+SCREENSTREAM_SHA256 = (
+    "7e579d9e6e14ba20e5ab898544121322529c95bf87b9eb1f74a2e9064e10f3f7"
+)
 
 
 class ScreenStreamError(RuntimeError):

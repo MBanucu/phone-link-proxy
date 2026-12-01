@@ -428,7 +428,7 @@ screen steps on a phone that stays locked, and never runs in `nix flake check`.
   `card_name` cards as the last resort.
 - `tests/live/harness/` — how to unlock, capture, tap and wait on the phone, the
   XML reader, the recording's clock and the estimate; the run's tested step
-  library. screenstream 0.4.0 is the only recorder. Its lifecycle is the
+  library. screenstream 0.6.2 is the only recorder. Its lifecycle is the
   published `screenstream_client.run.Run` helper (pinned in
   `tests/live/requirements.txt` and built by the flake for `nix flake check`):
   the harness passes the phone edge, the pinned APK (`PHONE_SCREENSTREAM_APK`,
