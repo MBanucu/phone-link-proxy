@@ -1,7 +1,7 @@
 # The live harness's recorder lifecycle. The version is the pin: the helper
-# also carries the 0.4.0 screenstream APK's SHA-256, so this is the program the
+# also carries the 0.6.1 screenstream APK's SHA-256, so this is the program the
 # run was written against, not "whatever pip found today".
-screenstream-client==0.5.1
+screenstream-client==0.6.1
 
 # The one unlock path: the PIN comes from the environment or a secrets file,
 # never argv, and the tool never calls sudo.

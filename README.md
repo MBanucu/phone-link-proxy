@@ -382,9 +382,9 @@ first and takes the app's saved proxies with it.
   this run cost" a question with an answer. `PHONE_LIVE_CAPTURE=0` turns the
   recording and the snapshots off for a quick run.
 
-  The recorder is the released screenstream 0.4.0; there is no other recorder
+  The recorder is the released screenstream 0.6.1; there is no other recorder
   and no switch to opt out. Its lifecycle is the published
-  `screenstream_client.run.Run` helper, pinned at 0.5.1 in
+  `screenstream_client.run.Run` helper, pinned at 0.6.1 in
   `tests/live/requirements.txt` (and built by the flake for `nix flake check`);
   the harness supplies the phone edge, the APK pin and the run folder, keeps
   the helper's `run.json`, and writes `clock.txt` from the base it carries. The
