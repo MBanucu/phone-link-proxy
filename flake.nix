@@ -43,14 +43,14 @@
           # check and by version in tests/live/requirements.txt for a host run.
           screenstream-client = pkgs.python3Packages.buildPythonPackage rec {
             pname = "screenstream-client";
-            version = "0.5.1";
+            version = "0.6.1";
             pyproject = true;
             # PyPI names this sdist with an underscore; the project name is
             # hyphenated. Fetch the exact file instead of guessing that
             # spelling in fetchPypi's URL.
             src = pkgs.fetchurl {
-              url = "https://files.pythonhosted.org/packages/7f/2a/d8c296601e03ada30e1eebfb47dd5890025e221a54bb20bc2c60b99d616d/screenstream_client-0.5.1.tar.gz";
-              hash = "sha256-2HNIfI9kat16sfWneFN1pFb35WyIbDstQm/409aBAZw=";
+              url = "https://files.pythonhosted.org/packages/4a/67/de3b178f3c4a78a19cafe145487cad39b1e361d3fc58707803a46f845971/screenstream_client-0.6.1.tar.gz";
+              hash = "sha256-TN7Ey9t1Xp86G6+hbdr/DJhz3LPOOYf8ZQKFbRvhLd0=";
             };
             nativeBuildInputs = [ pkgs.python3Packages.setuptools ];
             doCheck = false;
