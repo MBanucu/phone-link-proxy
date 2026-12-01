@@ -382,18 +382,18 @@ first and takes the app's saved proxies with it.
   this run cost" a question with an answer. `PHONE_LIVE_CAPTURE=0` turns the
   recording and the snapshots off for a quick run.
 
-  The recorder is the released screenstream 0.6.1; there is no other recorder
+  The recorder is the released screenstream 0.6.2; there is no other recorder
   and no switch to opt out. Its lifecycle is the published
-  `screenstream_client.run.Run` helper, pinned at 0.6.1 in
+  `screenstream_client.run.Run` helper, pinned at 0.6.2 in
   `tests/live/requirements.txt` (and built by the flake for `nix flake check`);
   the harness supplies the phone edge, the APK pin and the run folder, keeps
   the helper's `run.json`, and writes `clock.txt` from the base it carries. The
   APK is `PHONE_SCREENSTREAM_APK` (default
-  `build/screenstream-0.4.0.apk`) and it is pinned by sha256
-  `525f6f39759dc0bc3048f1056410a897f02876a3cd7ff3c115e41cc1d6d92a8c`
+  `build/screenstream-0.6.2.apk`) and it is pinned by sha256
+  `7e579d9e6e14ba20e5ab898544121322529c95bf87b9eb1f74a2e9064e10f3f7`
   (`PHONE_SCREENSTREAM_SHA256` overrides the pin only deliberately). A missing
   file, a different hash or an install whose `versionName` is not
-  `PHONE_SCREENSTREAM_VERSION` (0.4.0) fails the run with `ScreenStreamError`
+  `PHONE_SCREENSTREAM_VERSION` (0.6.2) fails the run with `ScreenStreamError`
   before anything is recorded: the helper hashes the file before any device
   command, installs that exact file and checks the installed version. It
   installs with `adb install -r`, grants `PROJECT_MEDIA` for the uid and the
@@ -483,7 +483,7 @@ first and takes the app's saved proxies with it.
   recording's first frame belongs to, and `run.json` keeps it, so `clock.txt` is
   `video_seconds = (device_ns - recording_from_ns) / 1e9` with no fit. Every
   `device_ns` the capture app wrote maps onto a frame by subtracting that base.
-  The 0.4.0 pin writes a fragmented MP4, so the run claims
+  The 0.6.2 pin writes a fragmented MP4, so the run claims
   `the recording plays from its first byte`: ffprobe reads the pulled file's
   duration, and the first top-level box after `ftyp` is `moov`, the index before
   the media data. The frame sidecar is pulled with it and maps each instant to
